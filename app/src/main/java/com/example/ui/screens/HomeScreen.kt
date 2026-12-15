@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
@@ -33,15 +35,18 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Waves
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -74,11 +79,14 @@ import com.example.data.model.Track
 import com.example.player.BluetoothAudioDeviceInfo
 import com.example.ui.components.AccountAvatarButton
 import com.example.ui.components.BluetoothBatteryChip
+import com.example.ui.components.FormatBadge
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.LocalHapticsEnabled
+import com.example.ui.components.SourceStatusIcon
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
 import com.example.ui.components.expressivePressBounce
+import com.example.ui.components.formatDuration
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
@@ -318,13 +326,13 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp, vertical = 8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         text = strings.heroMixTitle,
                         style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 42.sp,
-                            lineHeight = 46.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            fontSize = 36.sp,
+                            lineHeight = 40.sp,
+                            letterSpacing = (-0.5).sp
                         ),
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -381,151 +389,7 @@ fun HomeScreen(
             }
         }
 
-        // 5. DAILY MIX Banner + Top Featured Track Cards (matching Pixel Player)
-        item {
-            val dailyMixBannerInteraction = remember { MutableInteractionSource() }
-            Surface(
-                onClick = {
-                    hapticTap()
-                    if (tracks.isNotEmpty()) {
-                        onPlayTrack(tracks.first(), tracks)
-                    } else {
-                        onPlayOfflineCollection()
-                    }
-                },
-                interactionSource = dailyMixBannerInteraction,
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 6.dp)
-                    .expressivePressBounce(dailyMixBannerInteraction, pressedScale = 1.025f)
-                    .testTag("daily_mix_banner")
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.primaryContainer,
-                                    MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f)
-                                )
-                            )
-                        )
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Surface(
-                            shape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 10f) },
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            val subtitleText = if (selectedFilter == LibraryFilter.ALL && tracks.isNotEmpty()) {
-                                "${strings.dailyMixSubtitle} • ${tracks.size} ${strings.tracksCountSuffix}"
-                            } else if (selectedFilter == LibraryFilter.ALL) {
-                                strings.dailyMixSubtitle
-                            } else {
-                                "${tracks.size} ${strings.tracksCountSuffix}"
-                            }
-                            Text(
-                                text = strings.dailyMixTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = subtitleText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        // Stacked tilted mini covers on the right
-                        val previewCovers = remember(tracks) { tracks.take(3) }
-                        val miniCoverShape = remember { RoundedCornerShape(10.dp) }
-                        if (previewCovers.isNotEmpty()) {
-                            Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
-                                previewCovers.forEachIndexed { idx, t ->
-                                    val tilt = when (idx) {
-                                        0 -> -7f
-                                        1 -> 3f
-                                        else -> 10f
-                                    }
-                                    TrackArtwork(
-                                        artworkResName = t.artworkResName,
-                                        artworkUrl = t.artworkUrl,
-                                        contentDescription = t.title,
-                                        shape = miniCoverShape,
-                                        maxDecodeSizePx = 180,
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .zIndex((3 - idx).toFloat())
-                                            .rotate(tilt)
-                                            .border(
-                                                1.5.dp,
-                                                MaterialTheme.colorScheme.surface,
-                                                miniCoverShape
-                                            )
-                                    )
-                                }
-                            }
-                        }
-
-                        val mixShuffleInteraction = remember { MutableInteractionSource() }
-                        Surface(
-                            onClick = {
-                                hapticTap()
-                                val shuffled = tracks.shuffled()
-                                if (shuffled.isNotEmpty()) {
-                                    onPlayTrack(shuffled.first(), shuffled)
-                                } else {
-                                    onShuffleAll()
-                                }
-                            },
-                            interactionSource = mixShuffleInteraction,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .expressivePressBounce(mixShuffleInteraction, pressedScale = 1.07f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("daily_mix_shuffle_button")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Filled.Shuffle,
-                                    contentDescription = strings.dailyMixShuffleCd,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Featured Daily Mix Track Rows (or Empty State)
+        // 5. Pixel Player Unified DAILY MIX Card
         if (tracks.isEmpty()) {
             item {
                 Card(
@@ -580,21 +444,285 @@ fun HomeScreen(
                 }
             }
         } else {
-            items(
-                items = dailyMixTracks,
-                key = { "daily_${it.id}" },
-                contentType = { "track_row" }
-            ) { track ->
-                val isCurrent = playbackState.currentTrack?.id == track.id
-                TrackListRow(
-                    track = track,
-                    isCurrent = isCurrent,
-                    isPlaying = isCurrent && playbackState.isPlaying,
-                    onPlayClick = { onPlayTrack(track, tracks) },
-                    onLikeClick = { onLikeTrack(track) },
-                    onDownloadClick = { onDownloadTrack(track) },
-                    onOpenActions = { onOpenTrackActions(track) }
-                )
+            item {
+                val dailyMixBannerInteraction = remember { MutableInteractionSource() }
+                val rowArtShape = remember(cardCornerDp) { RoundedCornerShape(10.dp) }
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // Top Gradient Header
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+                                        )
+                                    )
+                                )
+                                .clickable(
+                                    interactionSource = dailyMixBannerInteraction,
+                                    indication = null,
+                                    onClick = {
+                                        hapticTap()
+                                        onPlayTrack(tracks.first(), tracks)
+                                    }
+                                )
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("daily_mix_banner")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Surface(
+                                    shape = cookie8BadgeShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                }
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    val subtitleText = if (selectedFilter == LibraryFilter.ALL) {
+                                        "${strings.dailyMixSubtitle} • ${tracks.size} ${strings.tracksCountSuffix}"
+                                    } else {
+                                        "${tracks.size} ${strings.tracksCountSuffix}"
+                                    }
+                                    Text(
+                                        text = strings.dailyMixTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    Text(
+                                        text = subtitleText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                val previewCovers = remember(tracks) { tracks.take(3) }
+                                val miniCoverShape = remember { RoundedCornerShape(10.dp) }
+                                if (previewCovers.isNotEmpty()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy((-12).dp)) {
+                                        previewCovers.forEachIndexed { idx, t ->
+                                            val tilt = when (idx) {
+                                                0 -> -7f
+                                                1 -> 3f
+                                                else -> 10f
+                                            }
+                                            TrackArtwork(
+                                                artworkResName = t.artworkResName,
+                                                artworkUrl = t.artworkUrl,
+                                                contentDescription = t.title,
+                                                shape = miniCoverShape,
+                                                maxDecodeSizePx = 180,
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .zIndex((3 - idx).toFloat())
+                                                    .rotate(tilt)
+                                                    .border(
+                                                        1.5.dp,
+                                                        MaterialTheme.colorScheme.surface,
+                                                        miniCoverShape
+                                                    )
+                                            )
+                                        }
+                                    }
+                                }
+
+                                val mixShuffleInteraction = remember { MutableInteractionSource() }
+                                Surface(
+                                    onClick = {
+                                        hapticTap()
+                                        val shuffled = tracks.shuffled()
+                                        if (shuffled.isNotEmpty()) {
+                                            onPlayTrack(shuffled.first(), shuffled)
+                                        } else {
+                                            onShuffleAll()
+                                        }
+                                    },
+                                    interactionSource = mixShuffleInteraction,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.70f),
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .expressivePressBounce(mixShuffleInteraction, pressedScale = 1.07f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("daily_mix_shuffle_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Shuffle,
+                                            contentDescription = strings.dailyMixShuffleCd,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Flush Track Rows Inside Unified Daily Mix Card
+                        dailyMixTracks.forEachIndexed { idx, track ->
+                            if (idx > 0) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
+                                    modifier = Modifier.padding(horizontal = 14.dp)
+                                )
+                            }
+                            val isCurrent = playbackState.currentTrack?.id == track.id
+                            val isPlayingNow = isCurrent && playbackState.isPlaying
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                                        else Color.Transparent
+                                    )
+                                    .clickable {
+                                        hapticTap()
+                                        onPlayTrack(track, tracks)
+                                    }
+                                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    TrackArtwork(
+                                        artworkResName = track.artworkResName,
+                                        artworkUrl = track.artworkUrl,
+                                        contentDescription = track.title,
+                                        shape = rowArtShape,
+                                        maxDecodeSizePx = 160,
+                                        modifier = Modifier.size(44.dp)
+                                    )
+                                    if (isPlayingNow) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(rowArtShape)
+                                                .background(Color.Black.copy(alpha = 0.48f))
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.GraphicEq,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.width(12.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        SourceStatusIcon(track = track)
+                                        if (track.audioFormat.isNotBlank()) {
+                                            FormatBadge(format = track.audioFormat)
+                                        }
+                                        Text(
+                                            text = "${track.artist} • ${formatDuration(track.durationMs)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = { onLikeTrack(track) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = if (track.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = strings.likeCd,
+                                        tint = if (track.isLiked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = { onOpenTrackActions(track) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreVert,
+                                        contentDescription = strings.trackActionsCd,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Unified Card Footer Action
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    hapticTap()
+                                    onPlayTrack(tracks.first(), tracks)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Text(
+                                text = if (strings.isEnglish) {
+                                    "Play full ${strings.dailyMixTitle} (${tracks.size})"
+                                } else {
+                                    "Слушать весь ${strings.dailyMixTitle} (${tracks.size})"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 

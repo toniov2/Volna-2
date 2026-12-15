@@ -115,8 +115,7 @@ fun PlaylistDetailScreen(
     coverZoomOnPause: Boolean = true
 ) {
     val strings = rememberAppStrings()
-    val bottomOverlayPadding = LocalBottomOverlayPadding.current +
-        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomOverlayPadding = LocalBottomOverlayPadding.current
     BackHandler { onBack() }
 
     if (playlist == null) {
@@ -203,6 +202,8 @@ fun PlaylistDetailScreen(
                         blurRadiusDp = blurRadiusDp,
                         scrimAlphaTop = 0.55f,
                         scrimAlphaBottom = 0.98f,
+                        surfaceTopTint = palette.surfaceTopTint,
+                        accentTint = palette.vibrantAccent,
                         modifier = Modifier.matchParentSize()
                     )
 
@@ -569,8 +570,7 @@ fun PlaylistDetailScreen(
                                     selectedIds + track.id
                                 }
                                 if (selectedIds.isEmpty()) selectionMode = false
-                            },
-                            modifier = Modifier.animateItem()
+                            }
                         )
                     }
                 }

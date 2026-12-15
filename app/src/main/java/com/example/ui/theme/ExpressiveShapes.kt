@@ -31,6 +31,16 @@ object ExpressivePolygons {
         )
     }
 
+    val Cookie12: RoundedPolygon by lazy {
+        RoundedPolygon.star(
+            numVerticesPerRadius = 12,
+            radius = 1f,
+            innerRadius = 0.80f,
+            rounding = CornerRounding(0.24f),
+            innerRounding = CornerRounding(0.24f)
+        )
+    }
+
     val Clover4: RoundedPolygon by lazy {
         RoundedPolygon.star(
             numVerticesPerRadius = 4,

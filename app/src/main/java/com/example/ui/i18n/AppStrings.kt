@@ -583,6 +583,8 @@ interface AppStrings {
         when (preset) {
             EqPreset.NORMAL -> "Normal"
             EqPreset.BASS_BOOST -> "Bass Boost"
+            EqPreset.DEEP_SUB -> "Deep Sub"
+            EqPreset.SPATIAL_3D -> "3D Stage"
             EqPreset.ELECTRONIC -> "Electronic"
             EqPreset.VOCAL -> "Vocal"
             EqPreset.ROCK -> "Rock"

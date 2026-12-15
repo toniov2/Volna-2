@@ -80,6 +80,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -412,12 +413,16 @@ fun TrackArtwork(
     var remoteFailed by remember(artworkUrl) { mutableStateOf(false) }
     val activeData: Any = if (!artworkUrl.isNullOrBlank() && !remoteFailed) artworkUrl else fallbackResId
     val request = remember(context, activeData, maxDecodeSizePx) {
+        val thumbKey = "volna_art_${activeData}_180"
         ImageRequest.Builder(context)
             .data(activeData)
             .precision(Precision.INEXACT)
             .apply {
                 if (maxDecodeSizePx > 0) {
                     size(maxDecodeSizePx)
+                    memoryCacheKey("volna_art_${activeData}_$maxDecodeSizePx")
+                } else {
+                    placeholderMemoryCacheKey(thumbKey)
                 }
             }
             .build()
@@ -460,51 +465,43 @@ fun BlurredArtworkBackdrop(
     frostedMode: Boolean = true
 ) {
     val bgTint = MaterialTheme.colorScheme.background
-    val canHardwareBlur = frostedMode && blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val effectiveIntensity = if (frostedMode || blurEnabled) 1f else 0.72f
 
     Crossfade(
-        targetState = artworkResName to artworkUrl,
-        animationSpec = tween(260),
+        targetState = surfaceTopTint to accentTint,
+        animationSpec = tween(320),
         label = "backdropCrossfade",
         modifier = modifier
-    ) { (targetResName, targetArtUrl) ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (canHardwareBlur) {
-                val safeRadius = blurRadiusDp.coerceIn(10f, 40f)
-                TrackArtwork(
-                    artworkResName = targetResName,
-                    artworkUrl = targetArtUrl,
-                    contentDescription = "",
-                    shape = ZeroRadiusShape,
-                    maxDecodeSizePx = 72,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .blur(safeRadius.dp)
+    ) { (topTint, accentColor) ->
+        val topStop = topTint.copy(alpha = (0.58f * effectiveIntensity).coerceIn(0.24f, 0.72f))
+        val upperMidStop = accentColor.copy(alpha = (0.28f * effectiveIntensity).coerceIn(0.12f, 0.42f))
+        val lowerMidStop = bgTint.copy(alpha = (scrimAlphaTop.coerceAtLeast(0.76f)).coerceAtMost(0.92f))
+        val bottomStop = bgTint.copy(alpha = scrimAlphaBottom.coerceIn(0.92f, 1f))
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to topStop,
+                        0.32f to upperMidStop,
+                        0.66f to lowerMidStop,
+                        1.0f to bottomStop
+                    )
                 )
-            }
-
-            val topStop = when {
-                canHardwareBlur -> surfaceTopTint.copy(alpha = 0.44f)
-                frostedMode -> surfaceTopTint.copy(alpha = 0.56f)
-                else -> surfaceTopTint.copy(alpha = 0.22f)
-            }
-            val midStop = when {
-                canHardwareBlur -> bgTint.copy(alpha = (scrimAlphaTop * 0.72f).coerceIn(0.32f, 0.78f))
-                frostedMode -> accentTint.copy(alpha = 0.28f)
-                else -> bgTint.copy(alpha = 0.74f)
-            }
-            val lowStop = bgTint.copy(alpha = if (frostedMode) scrimAlphaBottom.coerceAtMost(0.92f) else 0.96f)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(topStop, midStop, lowStop, bgTint)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                topTint.copy(alpha = 0.30f * effectiveIntensity),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.5f, size.height * 0.24f),
+                            radius = (maxOf(size.width, size.height) * 0.65f).coerceAtLeast(1f)
                         )
                     )
-            )
-        }
+                }
+        )
     }
 }
 
@@ -536,54 +533,57 @@ fun AccountAvatarButton(
             .size(48.dp)
             .minimumInteractiveComponentSize()
     ) {
-        Surface(
-            onClick = onClick,
-            interactionSource = interactionSource,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primaryContainer,
-            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        Box(
             modifier = Modifier
                 .size(42.dp)
                 .align(Alignment.Center)
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                if (!authState.userAvatarUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = authState.userAvatarUrl,
-                        contentDescription = strings.accountMenuTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    val initial = authState.userDisplayName?.firstOrNull()?.uppercaseChar()
-                    if (initial != null) {
-                        Text(
-                            text = initial.toString(),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+            Surface(
+                onClick = onClick,
+                interactionSource = interactionSource,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    if (!authState.userAvatarUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = authState.userAvatarUrl,
+                            contentDescription = strings.accountMenuTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Filled.Person,
-                            contentDescription = strings.accountMenuTitle,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        val initial = authState.userDisplayName?.firstOrNull()?.uppercaseChar()
+                        if (initial != null) {
+                            Text(
+                                text = initial.toString(),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Person,
+                                contentDescription = strings.accountMenuTitle,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .align(Alignment.BottomEnd)
-                .padding(1.dp)
-                .clip(CircleShape)
-                .background(statusColor)
-                .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
-        )
+            Box(
+                modifier = Modifier
+                    .size(11.dp)
+                    .align(Alignment.BottomEnd)
+                    .clip(CircleShape)
+                    .background(statusColor)
+                    .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+            )
+        }
     }
 }
 
@@ -981,7 +981,7 @@ fun WavyProgressSeekBar(
     } else null
 
     val thumbRadiusState = animateDpAsState(
-        targetValue = if (isDragging) 10.5.dp else 7.dp,
+        targetValue = if (isDragging) 9.5.dp else 6.5.dp,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
         label = "thumbRadius"
     )
@@ -1045,7 +1045,7 @@ fun WavyProgressSeekBar(
                 color = trackColor,
                 start = Offset(activeEndX, cy),
                 end = Offset(size.width - pad, cy),
-                strokeWidth = if (isDragging) 5.dp.toPx() else 4.dp.toPx(),
+                strokeWidth = if (isDragging) 3.8.dp.toPx() else 3.dp.toPx(),
                 cap = StrokeCap.Round
             )
 
@@ -1075,7 +1075,7 @@ fun WavyProgressSeekBar(
             }
 
             if (activeEndX > pad + 1f) {
-                val activeStroke = if (isDragging) 5.5.dp.toPx() else 4.5.dp.toPx()
+                val activeStroke = if (isDragging) 4.dp.toPx() else 3.2.dp.toPx()
                 if (amplitude <= 0.01f) {
                     drawLine(
                         color = activeColor,
@@ -1086,9 +1086,9 @@ fun WavyProgressSeekBar(
                     )
                 } else {
                     reusablePath.reset()
-                    val ampPx = 3.8.dp.toPx() * amplitude
-                    val waveLenPx = 26.dp.toPx()
-                    val step = 5.dp.toPx()
+                    val ampPx = 2.6.dp.toPx() * amplitude
+                    val waveLenPx = 24.dp.toPx()
+                    val step = 4.5.dp.toPx()
                     var x = pad
                     reusablePath.moveTo(x, cy + ampPx * sin((x / waveLenPx) * 2f * PI.toFloat() - wavePhase))
                     while (x < activeEndX) {
@@ -1107,17 +1107,14 @@ fun WavyProgressSeekBar(
             if (isDragging) {
                 drawCircle(
                     color = activeColor.copy(alpha = 0.22f),
-                    radius = thumbRadius.toPx() * 1.45f,
+                    radius = thumbRadius.toPx() * 1.55f,
                     center = Offset(activeEndX, cy)
                 )
             }
-            val thumbH = thumbRadius.toPx() * 2.35f
-            val thumbW = if (isDragging) 6.dp.toPx() else 5.dp.toPx()
-            drawRoundRect(
+            drawCircle(
                 color = activeColor,
-                topLeft = Offset(activeEndX - thumbW / 2f, cy - thumbH / 2f),
-                size = Size(thumbW, thumbH),
-                cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f)
+                radius = thumbRadius.toPx(),
+                center = Offset(activeEndX, cy)
             )
         }
 
@@ -1349,46 +1346,34 @@ fun SparklingLikeButton(
     iconSize: Dp = 20.dp
 ) {
     val strings = rememberAppStrings()
-    var prevLiked by remember { mutableStateOf(isLiked) }
-    var heartPop by remember { mutableStateOf(false) }
-    val ringBurst = remember { Animatable(0f) }
-    LaunchedEffect(isLiked) {
-        val justLiked = isLiked && !prevLiked
-        prevLiked = isLiked
-        if (justLiked) {
-            heartPop = true
-            ringBurst.snapTo(0f)
-            ringBurst.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
-            delay(60)
-            heartPop = false
-        } else {
-            heartPop = false
-            ringBurst.snapTo(0f)
-        }
-    }
-    val heartScale by animateFloatAsState(
-        targetValue = if (heartPop) 1.38f else 1f,
-        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium),
-        label = "heartPopScale"
-    )
+    var burstActive by remember { mutableStateOf(false) }
+    val heartScale = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
     val ringColor = MaterialTheme.colorScheme.tertiary
 
     Box(contentAlignment = Alignment.Center, modifier = modifier) {
-        if (ringBurst.value in 0.01f..0.99f) {
+        if (burstActive) {
+            val ringBurst = remember { Animatable(0f) }
+            LaunchedEffect(Unit) {
+                ringBurst.snapTo(0f)
+                ringBurst.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+                burstActive = false
+            }
             Canvas(modifier = Modifier.size(38.dp)) {
+                val progress = ringBurst.value
                 drawCircle(
-                    color = ringColor.copy(alpha = (1f - ringBurst.value) * 0.65f),
-                    radius = size.minDimension * 0.5f * (0.4f + 0.6f * ringBurst.value),
+                    color = ringColor.copy(alpha = (1f - progress) * 0.65f),
+                    radius = size.minDimension * 0.5f * (0.4f + 0.6f * progress),
                     style = Stroke(width = 2.dp.toPx())
                 )
                 val dotCount = 6
-                val r = size.minDimension * 0.48f * (0.5f + 0.5f * ringBurst.value)
+                val r = size.minDimension * 0.48f * (0.5f + 0.5f * progress)
                 for (i in 0 until dotCount) {
                     val angle = (i * 2f * PI / dotCount).toFloat()
                     val dx = center.x + kotlin.math.cos(angle) * r
                     val dy = center.y + sin(angle) * r
                     drawCircle(
-                        color = ringColor.copy(alpha = (1f - ringBurst.value) * 0.9f),
+                        color = ringColor.copy(alpha = (1f - progress) * 0.9f),
                         radius = 2.dp.toPx(),
                         center = Offset(dx, dy)
                     )
@@ -1396,12 +1381,25 @@ fun SparklingLikeButton(
             }
         }
         IconButton(
-            onClick = onClick,
+            onClick = {
+                if (!isLiked) {
+                    burstActive = true
+                    scope.launch {
+                        heartScale.snapTo(1.32f)
+                        heartScale.animateTo(
+                            1f,
+                            spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)
+                        )
+                    }
+                }
+                onClick()
+            },
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .graphicsLayer {
-                    scaleX = heartScale
-                    scaleY = heartScale
+                    val s = heartScale.value
+                    scaleX = s
+                    scaleY = s
                 }
         ) {
             Icon(
@@ -1440,15 +1438,11 @@ fun TrackListRow(
     var menuExpanded by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
 
-    val rowBg by animateColorAsState(
-        targetValue = when {
-            selectionMode && isSelected -> MaterialTheme.colorScheme.tertiaryContainer
-            isCurrent -> MaterialTheme.colorScheme.primaryContainer
-            else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-        },
-        animationSpec = tween(220),
-        label = "trackRowBg"
-    )
+    val rowBg = when {
+        selectionMode && isSelected -> MaterialTheme.colorScheme.tertiaryContainer
+        isCurrent -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+    }
     val titleColor = when {
         selectionMode && isSelected -> MaterialTheme.colorScheme.onTertiaryContainer
         isCurrent -> MaterialTheme.colorScheme.onPrimaryContainer
@@ -1471,7 +1465,6 @@ fun TrackListRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
-            .expressivePressBounce(interactionSource, pressedScale = 1.02f)
             .clip(TrackRowShape)
             .combinedClickable(
                 interactionSource = interactionSource,

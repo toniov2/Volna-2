@@ -76,6 +76,44 @@ class VolnaDspAndFeaturesTest {
     }
 
     @Test
+    fun bassBoostAndSpatial3d_processStereoSignalCleanly() {
+        VolnaStereoDspProcessor.updateSettings(
+            balance = 0f,
+            mono = false,
+            bassStrength = 800,
+            spatial3dEnabled = true,
+            spatial3dStrength = 750
+        )
+        val frames = 64
+        val input = ByteBuffer.allocateDirect(frames * 4).order(ByteOrder.nativeOrder())
+        repeat(frames) { idx ->
+            val phase = (idx / 16f) * kotlin.math.PI.toFloat() * 2f
+            val l = (kotlin.math.sin(phase) * 9000f).toInt().toShort()
+            val r = (kotlin.math.cos(phase) * 5000f).toInt().toShort()
+            input.putShort(l)
+            input.putShort(r)
+        }
+        input.flip()
+
+        VolnaStereoDspProcessor.queueInput(input)
+        val out = VolnaStereoDspProcessor.getOutput().order(ByteOrder.nativeOrder())
+        assertEquals(frames * 4, out.remaining())
+
+        var totalEnergy = 0L
+        var channelDiffSum = 0L
+        while (out.remaining() >= 4) {
+            val l = out.short.toInt()
+            val r = out.short.toInt()
+            totalEnergy += kotlin.math.abs(l) + kotlin.math.abs(r)
+            channelDiffSum += kotlin.math.abs(l - r)
+        }
+        assertTrue("Processed output must contain non-zero audio energy", totalEnergy > 10_000L)
+        assertTrue("3D spatializer must preserve stereo separation", channelDiffSum > 5_000L)
+
+        VolnaStereoDspProcessor.updateSettings(bassStrength = 0, spatial3dEnabled = false)
+    }
+
+    @Test
     fun trackPlayableOfflineAndFormatLabel() {
         val offlineTrack = Track(
             id = "t1",

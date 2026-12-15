@@ -109,8 +109,7 @@ fun CollectionTracksScreen(
     modifier: Modifier = Modifier
 ) {
     val strings = rememberAppStrings()
-    val bottomOverlayPadding = LocalBottomOverlayPadding.current +
-        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomOverlayPadding = LocalBottomOverlayPadding.current
     BackHandler { onBack() }
 
     val lead = tracks.firstOrNull()
@@ -211,8 +210,7 @@ fun CollectionTracksScreen(
                     onPlayClick = { onPlayTrack(track, tracks) },
                     onLikeClick = { onLikeTrack(track) },
                     onDownloadClick = { onDownloadTrack(track) },
-                    onOpenActions = { onOpenTrackActions(track) },
-                    modifier = Modifier.animateItem()
+                    onOpenActions = { onOpenTrackActions(track) }
                 )
             }
         }
@@ -728,22 +726,33 @@ fun ListeningInsightsSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.BarChart,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.BarChart,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(strings.statsInsightsTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(strings.statsOverviewSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -751,70 +760,95 @@ fun ListeningInsightsSheet(
             }
 
             if (onOpenWrapped != null) {
-                FilledTonalButton(
+                com.example.ui.components.PixelGroupedNavRow(
+                    icon = Icons.Filled.AutoAwesome,
+                    title = "${strings.wrappedBannerTitle} $wrappedYear",
+                    subtitle = strings.wrappedBannerSubtitle,
+                    badgeColor = MaterialTheme.colorScheme.primary,
+                    iconTint = MaterialTheme.colorScheme.onPrimary,
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                    trailingBadge = strings.wrappedOpenBtn,
                     onClick = {
                         onDismiss()
                         onOpenWrapped()
-                    },
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("${strings.wrappedBannerTitle} $wrappedYear • ${strings.wrappedOpenBtn}")
-                }
+                    }
+                )
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                StatHighlightBox(label = strings.accountStatsTime, value = timeStr, modifier = Modifier.weight(1f))
-                StatHighlightBox(label = strings.accountStatsPlays, value = totalPlays.toString(), modifier = Modifier.weight(1f))
-                StatHighlightBox(label = strings.statsLosslessShare, value = "$losslessPct%", modifier = Modifier.weight(1f))
+                StatHighlightBox(
+                    label = strings.accountStatsTime,
+                    value = timeStr,
+                    shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                StatHighlightBox(
+                    label = strings.accountStatsPlays,
+                    value = totalPlays.toString(),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                StatHighlightBox(
+                    label = strings.statsLosslessShare,
+                    value = "$losslessPct%",
+                    shape = RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp),
+                    modifier = Modifier.weight(1f)
+                )
             }
 
             if (topArtists.isNotEmpty()) {
-                Text(strings.statsTopArtists, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                topArtists.forEach { (artist, score) ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Text("$score", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                com.example.ui.components.PixelSectionHeader(strings.statsTopArtists)
+                com.example.ui.components.PixelGroupCard(shape = RoundedCornerShape(20.dp)) {
+                    topArtists.forEach { (artist, score) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(artist, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text("$score", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            }
+                            LinearProgressIndicator(
+                                progress = { (score.toFloat() / maxArtistScore).coerceIn(0.08f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(CircleShape)
+                            )
                         }
-                        LinearProgressIndicator(
-                            progress = { (score.toFloat() / maxArtistScore).coerceIn(0.08f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(CircleShape)
-                        )
                     }
                 }
             }
 
             if (formatBreakdown.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
-                Text(strings.statsFormatsBreakdown, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                com.example.ui.components.PixelSectionHeader(strings.statsFormatsBreakdown)
+                val topFormats = formatBreakdown.take(4)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    formatBreakdown.take(4).forEach { (fmt, count) ->
+                    topFormats.forEachIndexed { idx, (fmt, count) ->
+                        val fmtShape = when {
+                            topFormats.size <= 1 -> RoundedCornerShape(20.dp)
+                            idx == 0 -> RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+                            idx == topFormats.lastIndex -> RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp)
+                            else -> RoundedCornerShape(6.dp)
+                        }
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = fmtShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
                             ) {
                                 Text(fmt, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                Text("$count", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                Text("$count", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -827,15 +861,20 @@ fun ListeningInsightsSheet(
 }
 
 @Composable
-private fun StatHighlightBox(label: String, value: String, modifier: Modifier = Modifier) {
+private fun StatHighlightBox(
+    label: String,
+    value: String,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(18.dp),
+    modifier: Modifier = Modifier
+) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp)
+            modifier = Modifier.padding(vertical = 14.dp, horizontal = 8.dp)
         ) {
             Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -862,16 +901,32 @@ fun BookmarksBottomSheet(
         bookmarks.filter { it.trackId == track.id }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Bookmark,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
                 Text(strings.bookmarksTitle, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             }
 
@@ -888,27 +943,28 @@ fun BookmarksBottomSheet(
                     modifier = Modifier.padding(vertical = 8.dp)
                 )
             } else {
-                val bookmarkCardShape = remember { RoundedCornerShape(16.dp) }
-                LazyColumn(modifier = Modifier.height(240.dp)) {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.height(240.dp)
+                ) {
                     items(
-                        items = trackBookmarks,
-                        key = { it.id },
+                        count = trackBookmarks.size,
+                        key = { idx -> trackBookmarks[idx].id },
                         contentType = { "bookmark_item" }
-                    ) { bm ->
+                    ) { idx ->
+                        val bm = trackBookmarks[idx]
                         Surface(
                             onClick = {
                                 onSeekToBookmark(bm.positionMs)
                                 onDismiss()
                             },
-                            shape = bookmarkCardShape,
+                            shape = com.example.ui.components.pixelGroupShape(idx, trackBookmarks.size),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                             ) {
                                 Surface(
                                     shape = CircleShape,
@@ -917,6 +973,7 @@ fun BookmarksBottomSheet(
                                     Text(
                                         text = formatDuration(bm.positionMs),
                                         style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )

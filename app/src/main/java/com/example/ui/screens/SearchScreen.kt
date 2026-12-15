@@ -103,7 +103,9 @@ fun SearchScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(bottom = bottomOverlayPadding + 12.dp)
     ) {
         item {
@@ -139,14 +141,10 @@ fun SearchScreen(
                     singleLine = true,
                     shape = RoundedCornerShape(28.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                            alpha = if (blurEnabled) 0.84f else 1f
-                        ),
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                            alpha = if (blurEnabled) 0.72f else 1f
-                        ),
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.14f)
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
@@ -340,8 +338,7 @@ fun SearchScreen(
                     onPlayClick = { onPlayTrack(track, results) },
                     onLikeClick = { onLikeTrack(track) },
                     onDownloadClick = { onDownloadTrack(track) },
-                    onOpenActions = { onOpenTrackActions(track) },
-                    modifier = Modifier.animateItem()
+                    onOpenActions = { onOpenTrackActions(track) }
                 )
             }
         }

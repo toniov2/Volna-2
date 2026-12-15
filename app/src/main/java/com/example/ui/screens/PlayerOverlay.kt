@@ -22,6 +22,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +68,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Balance
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -81,8 +83,10 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -109,12 +113,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -122,8 +129,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -132,10 +145,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -158,12 +174,18 @@ import com.example.ui.components.WavyProgressSeekBar
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.components.formatDuration
 import com.example.ui.i18n.rememberAppStrings
+import com.example.ui.theme.ExpressivePolygons
+import com.example.ui.theme.PolygonShape
 import com.example.ui.theme.rememberArtworkPalette
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Immutable
 data class PlayerOverlayActions(
@@ -230,17 +252,20 @@ fun ExpressiveMiniPlayer(
     val pillShape = remember { RoundedCornerShape(22.dp) }
     val interactionSource = remember { MutableInteractionSource() }
     val coroutineScope = rememberCoroutineScope()
-    val swipeOffsetX = remember { Animatable(0f) }
-    val swipeOffsetY = remember { Animatable(0f) }
+    var isDraggingPill by remember { mutableStateOf(false) }
+    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val resetOffsetX = remember { Animatable(0f) }
+    val resetOffsetY = remember { Animatable(0f) }
 
     fun hapticTick() {
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
     val surfaceAlpha = when {
-        hasLiveBackdropBlur -> glassOpacity.coerceIn(0.45f, 0.92f)
-        luminousGlow -> (glassOpacity + 0.14f).coerceIn(0.68f, 0.96f)
-        else -> 0.95f
+        hasLiveBackdropBlur -> (0.84f + (glassOpacity - 0.45f) * 0.24f).coerceIn(0.84f, 0.96f)
+        luminousGlow -> (glassOpacity + 0.20f).coerceIn(0.86f, 0.98f)
+        else -> 0.98f
     }
     val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = surfaceAlpha)
     val borderColor = if (luminousGlow) {
@@ -262,11 +287,11 @@ fun ExpressiveMiniPlayer(
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .graphicsLayer {
-                translationX = swipeOffsetX.value
-                translationY = swipeOffsetY.value
+                translationX = if (isDraggingPill) dragOffsetX else resetOffsetX.value
+                translationY = if (isDraggingPill) dragOffsetY else resetOffsetY.value
             }
             .onGloballyPositioned { coords ->
-                if (coords.isAttached && onPillBoundsInWindow != null) {
+                if (hasLiveBackdropBlur && coords.isAttached && onPillBoundsInWindow != null) {
                     val b = coords.boundsInRoot()
                     hostView.getLocationInWindow(windowLoc)
                     onPillBoundsInWindow.invoke(
@@ -287,6 +312,9 @@ fun ExpressiveMiniPlayer(
                         totalDx = 0f
                         totalDy = 0f
                         lockedAxis = 0
+                        dragOffsetX = 0f
+                        dragOffsetY = 0f
+                        isDraggingPill = true
                     },
                     onDragEnd = {
                         when (lockedAxis) {
@@ -309,22 +337,40 @@ fun ExpressiveMiniPlayer(
                                 }
                             }
                         }
+                        val releaseX = dragOffsetX
+                        val releaseY = dragOffsetY
+                        isDraggingPill = false
+                        dragOffsetX = 0f
+                        dragOffsetY = 0f
                         coroutineScope.launch {
-                            swipeOffsetX.animateTo(
+                            resetOffsetX.snapTo(releaseX)
+                            resetOffsetX.animateTo(
                                 0f,
-                                spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+                                spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
                             )
                         }
                         coroutineScope.launch {
-                            swipeOffsetY.animateTo(
+                            resetOffsetY.snapTo(releaseY)
+                            resetOffsetY.animateTo(
                                 0f,
-                                spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+                                spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
                             )
                         }
                     },
                     onDragCancel = {
-                        coroutineScope.launch { swipeOffsetX.animateTo(0f) }
-                        coroutineScope.launch { swipeOffsetY.animateTo(0f) }
+                        val releaseX = dragOffsetX
+                        val releaseY = dragOffsetY
+                        isDraggingPill = false
+                        dragOffsetX = 0f
+                        dragOffsetY = 0f
+                        coroutineScope.launch {
+                            resetOffsetX.snapTo(releaseX)
+                            resetOffsetX.animateTo(0f)
+                        }
+                        coroutineScope.launch {
+                            resetOffsetY.snapTo(releaseY)
+                            resetOffsetY.animateTo(0f)
+                        }
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
@@ -333,21 +379,14 @@ fun ExpressiveMiniPlayer(
                         if (lockedAxis == 0 && (abs(totalDx) > 14f || abs(totalDy) > 14f)) {
                             lockedAxis = if (abs(totalDx) >= abs(totalDy)) 1 else 2
                         }
-                        coroutineScope.launch {
-                            if (lockedAxis == 1) {
-                                swipeOffsetX.snapTo(totalDx.coerceIn(-160f, 160f))
-                            } else if (lockedAxis == 2) {
-                                swipeOffsetY.snapTo(totalDy.coerceIn(-90f, 110f))
-                            }
+                        if (lockedAxis == 1) {
+                            dragOffsetX = totalDx.coerceIn(-160f, 160f)
+                        } else if (lockedAxis == 2) {
+                            dragOffsetY = totalDy.coerceIn(-90f, 110f)
                         }
                     }
                 )
             }
-            .then(
-                if (animationsLevel != "minimal") {
-                    Modifier.expressivePressBounce(interactionSource, pressedScale = 1.025f)
-                } else Modifier
-            )
             .testTag("mini_player")
     ) {
         Box {
@@ -360,6 +399,7 @@ fun ExpressiveMiniPlayer(
             ) {
                 AnimatedContent(
                     targetState = track,
+                    contentKey = { it.id },
                     transitionSpec = {
                         if (animationsLevel == "minimal") {
                             fadeIn(tween(120)) togetherWith fadeOut(tween(100))
@@ -384,6 +424,7 @@ fun ExpressiveMiniPlayer(
 
                 AnimatedContent(
                     targetState = track,
+                    contentKey = { it.id },
                     transitionSpec = {
                         if (animationsLevel == "minimal") {
                             fadeIn(tween(120)) togetherWith fadeOut(tween(100))
@@ -488,9 +529,7 @@ private fun MiniCircleTransportButton(
         shape = CircleShape,
         color = containerColor,
         contentColor = contentColor,
-        modifier = modifier
-            .size(size)
-            .expressivePressBounce(interactionSource, pressedScale = 1.07f)
+        modifier = modifier.size(size)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -522,9 +561,6 @@ fun FullScreenPlayerOverlay(
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val hostView = LocalView.current
-    val rootWinLoc = remember { IntArray(2) }
-    var rootWinX by remember { mutableFloatStateOf(0f) }
-    var rootWinY by remember { mutableFloatStateOf(0f) }
 
     var retainedTrack by remember { mutableStateOf(playbackState.currentTrack) }
     if (playbackState.currentTrack != null) {
@@ -533,16 +569,17 @@ fun FullScreenPlayerOverlay(
 
     val shouldShow = visible && playbackState.currentTrack != null
     val expandProgress = remember { Animatable(if (shouldShow) 1f else 0f) }
+    val collapseEase = remember { androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f) }
     LaunchedEffect(shouldShow, settings.animationsLevel) {
         if (shouldShow) {
             if (settings.animationsLevel == "minimal") {
-                expandProgress.animateTo(1f, tween(150))
+                expandProgress.animateTo(1f, tween(130, easing = FastOutSlowInEasing))
             } else {
                 expandProgress.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = 0.88f,
-                        stiffness = Spring.StiffnessMediumLow
+                        dampingRatio = 0.86f,
+                        stiffness = 340f
                     )
                 )
             }
@@ -550,8 +587,8 @@ fun FullScreenPlayerOverlay(
             expandProgress.animateTo(
                 targetValue = 0f,
                 animationSpec = tween(
-                    durationMillis = if (settings.animationsLevel == "minimal") 130 else 250,
-                    easing = FastOutSlowInEasing
+                    durationMillis = if (settings.animationsLevel == "minimal") 115 else 240,
+                    easing = collapseEase
                 )
             )
             if (playbackState.currentTrack == null) {
@@ -564,28 +601,29 @@ fun FullScreenPlayerOverlay(
         actions.onCollapse()
     }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                if (coords.isAttached) {
-                    hostView.getLocationInWindow(rootWinLoc)
-                    val b = coords.boundsInRoot()
-                    rootWinX = rootWinLoc[0] + b.left
-                    rootWinY = rootWinLoc[1] + b.top
-                }
-            }
-    ) {
-        val rootW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+    val isSheetVisible by remember(shouldShow) {
+        derivedStateOf { shouldShow || expandProgress.value > 0.005f }
+    }
+    val sheetShape = remember { RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp) }
+    val scrimClickInteraction = remember { MutableInteractionSource() }
+    val sheetClickInteraction = remember { MutableInteractionSource() }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val rootH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val track = playbackState.currentTrack ?: retainedTrack
-        if ((shouldShow || expandProgress.value > 0.005f) && track != null) {
+        if (isSheetVisible && track != null) {
             var showLyrics by remember(track.id, initialShowLyrics) { mutableStateOf(initialShowLyrics) }
             var showLyricsEditor by remember(track.id) { mutableStateOf(false) }
             val coroutineScope = rememberCoroutineScope()
-            val verticalDragY = remember { Animatable(0f) }
+            var isDraggingSheet by remember { mutableStateOf(false) }
+            val sheetDragY = remember { mutableFloatStateOf(0f) }
+            val snapBackDragY = remember { Animatable(0f) }
             LaunchedEffect(visible) {
-                if (visible) verticalDragY.snapTo(0f)
+                if (visible) {
+                    isDraggingSheet = false
+                    sheetDragY.floatValue = 0f
+                    snapBackDragY.snapTo(0f)
+                }
             }
             DisposableEffect(hostView, settings.keepScreenOnInPlayer, shouldShow) {
                 if (shouldShow && settings.keepScreenOnInPlayer) {
@@ -606,30 +644,17 @@ fun FullScreenPlayerOverlay(
             )
             val dynamicAccent by animateColorAsState(
                 targetValue = if (settings.adaptivePaletteEnabled) palette.vibrantAccent else MaterialTheme.colorScheme.primary,
-                animationSpec = tween(320),
+                animationSpec = tween(260),
                 label = "playerDynamicAccent"
             )
             val dynamicSurfaceTint by animateColorAsState(
                 targetValue = if (settings.adaptivePaletteEnabled) palette.surfaceTopTint else MaterialTheme.colorScheme.primaryContainer,
-                animationSpec = tween(320),
+                animationSpec = tween(260),
                 label = "playerDynamicSurface"
             )
             val onDynamicAccent = remember(dynamicAccent) {
                 if (dynamicAccent.luminance() > 0.48f) Color(0xFF101318) else Color.White
             }
-
-            val p = expandProgress.value.coerceIn(0f, 1f)
-            val hasMiniBounds = (miniRight - miniLeft) > 10f && (miniBottom - miniTop) > 10f
-            val miniCenterX = ((miniLeft + miniRight) * 0.5f) - rootWinX
-            val miniCenterY = ((miniTop + miniBottom) * 0.5f) - rootWinY
-            val startTransX = if (hasMiniBounds) (miniCenterX - rootW * 0.5f).coerceIn(-rootW * 0.45f, rootW * 0.45f) else 0f
-            val startTransY = if (hasMiniBounds) (miniCenterY - rootH * 0.5f).coerceAtLeast(120f) else rootH * 0.40f
-            val startScale = if (hasMiniBounds) 0.88f else 0.92f
-            val expandScale = startScale + (1f - startScale) * p
-
-            val dragFrac = (verticalDragY.value / (rootH * 0.55f)).coerceIn(0f, 1f)
-            val containerScale = (1f - dragFrac * 0.08f) * expandScale
-            val containerCorner = (((1f - p) * 26f) + (dragFrac * 32f)).dp
 
             val coverCornerDp = if (settings.smoothCornersEnabled) 28.dp else 14.dp
             val isVinylMode = settings.playerArtworkStyle == "vinyl"
@@ -640,82 +665,117 @@ fun FullScreenPlayerOverlay(
                     else -> RoundedCornerShape(coverCornerDp)
                 }
             }
-        val vinylAngle = remember { Animatable(0f) }
-        LaunchedEffect(isVinylMode, playbackState.isPlaying, settings.animationsLevel) {
-            if (isVinylMode && playbackState.isPlaying && settings.animationsLevel != "minimal") {
-                while (true) {
-                    val start = vinylAngle.value % 360f
-                    vinylAngle.snapTo(start)
-                    vinylAngle.animateTo(
-                        targetValue = start + 360f,
-                        animationSpec = tween(durationMillis = 12000, easing = LinearEasing)
-                    )
+            val vinylAngle = remember { Animatable(0f) }
+            LaunchedEffect(isVinylMode, playbackState.isPlaying, settings.animationsLevel) {
+                if (isVinylMode && playbackState.isPlaying && settings.animationsLevel != "minimal") {
+                    while (true) {
+                        val start = vinylAngle.value % 360f
+                        vinylAngle.snapTo(start)
+                        vinylAngle.animateTo(
+                            targetValue = start + 360f,
+                            animationSpec = tween(durationMillis = 12000, easing = LinearEasing)
+                        )
+                    }
                 }
             }
-        }
-        val coverSwipeX = remember { Animatable(0f) }
+            var isDraggingCover by remember { mutableStateOf(false) }
+            val coverDragX = remember { mutableFloatStateOf(0f) }
+            val coverSwipeX = remember { Animatable(0f) }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = (0.64f * p * (1f - dragFrac)).coerceIn(0f, 0.64f)))
-                .then(
-                    if (settings.tapBackgroundDismissesPlayer && shouldShow) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = actions.onCollapse
-                        )
-                    } else Modifier
-                )
-        ) {
-            Surface(
-                shape = RoundedCornerShape(containerCorner),
+            Box(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .widthIn(max = 620.dp)
                     .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = containerScale
-                        scaleY = containerScale
-                        translationX = startTransX * (1f - p)
-                        translationY = startTransY * (1f - p) + verticalDragY.value.coerceAtLeast(0f)
-                        alpha = (p * 1.15f).coerceIn(0f, 1f)
+                    .drawBehind {
+                        val p = expandProgress.value.coerceIn(0f, 1f)
+                        val currentDrag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
+                        val dragFrac = (currentDrag / (size.height * 0.55f)).coerceIn(0f, 1f)
+                        val scrimAlpha = (0.58f * p * (1f - dragFrac)).coerceIn(0f, 0.58f)
+                        if (scrimAlpha > 0.002f) {
+                            drawRect(Color.Black.copy(alpha = scrimAlpha))
+                        }
                     }
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
+                    .then(
+                        if (settings.tapBackgroundDismissesPlayer && shouldShow) {
+                            Modifier.clickable(
+                                interactionSource = scrimClickInteraction,
+                                indication = null,
+                                onClick = actions.onCollapse
+                            )
+                        } else Modifier
                     )
-                    .pointerInput(track.id, rootH) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                if (verticalDragY.value > 140f) {
-                                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    actions.onCollapse()
-                                } else {
-                                    coroutineScope.launch {
-                                        verticalDragY.animateTo(
-                                            0f,
-                                            spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium)
-                                        )
-                                    }
-                                }
-                            },
-                            onDragCancel = {
-                                coroutineScope.launch { verticalDragY.animateTo(0f) }
-                            },
-                            onVerticalDrag = { _, dragAmount ->
-                                coroutineScope.launch {
-                                    val next = (verticalDragY.value + dragAmount).coerceIn(0f, rootH)
-                                    verticalDragY.snapTo(next)
-                                }
-                            }
-                        )
-                    },
-                color = MaterialTheme.colorScheme.background,
-                contentColor = MaterialTheme.colorScheme.onBackground
             ) {
+                Surface(
+                    shape = sheetShape,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = expandProgress.value.coerceIn(0f, 1f)
+                            val currentDrag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
+                            val dragFrac = (currentDrag / (rootH * 0.55f)).coerceIn(0f, 1f)
+                            val baseScale = 0.94f + 0.06f * p
+                            val s = (baseScale * (1f - dragFrac * 0.06f)).coerceIn(0.84f, 1f)
+                            scaleX = s
+                            scaleY = s
+                            val closedStartY = if (miniBottom > miniTop) {
+                                ((miniTop + miniBottom) * 0.5f - rootH * 0.5f).coerceIn(110f, rootH * 0.42f)
+                            } else {
+                                rootH * 0.28f
+                            }
+                            translationY = if (shouldShow) {
+                                closedStartY * (1f - p) + currentDrag
+                            } else {
+                                val releaseStart = currentDrag.coerceAtLeast(0f)
+                                val collapseTarget = closedStartY.coerceAtLeast(releaseStart)
+                                releaseStart + (collapseTarget - releaseStart) * (1f - p)
+                            }
+                            alpha = (p * 1.35f).coerceIn(0f, 1f)
+                        }
+                        .clickable(
+                            interactionSource = sheetClickInteraction,
+                            indication = null,
+                            onClick = {}
+                        )
+                        .pointerInput(track.id, rootH) {
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    sheetDragY.floatValue = 0f
+                                    isDraggingSheet = true
+                                },
+                                onDragEnd = {
+                                    val dragNow = sheetDragY.floatValue
+                                    isDraggingSheet = false
+                                    sheetDragY.floatValue = 0f
+                                    if (dragNow > 140f) {
+                                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        coroutineScope.launch { snapBackDragY.snapTo(dragNow) }
+                                        actions.onCollapse()
+                                    } else {
+                                        coroutineScope.launch {
+                                            snapBackDragY.snapTo(dragNow)
+                                            snapBackDragY.animateTo(
+                                                0f,
+                                                spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium)
+                                            )
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    val dragNow = sheetDragY.floatValue
+                                    isDraggingSheet = false
+                                    sheetDragY.floatValue = 0f
+                                    coroutineScope.launch {
+                                        snapBackDragY.snapTo(dragNow)
+                                        snapBackDragY.animateTo(0f)
+                                    }
+                                },
+                                onVerticalDrag = { _, dragAmount ->
+                                    sheetDragY.floatValue = (sheetDragY.floatValue + dragAmount).coerceIn(0f, rootH)
+                                }
+                            )
+                        },
+                    color = MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.onBackground
+                ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     BlurredArtworkBackdrop(
                         artworkResName = track.artworkResName,
@@ -740,6 +800,8 @@ fun FullScreenPlayerOverlay(
                         },
                         label = "fullPlayerOrSyncedLyrics",
                         modifier = Modifier
+                            .align(Alignment.Center)
+                            .widthIn(max = 560.dp)
                             .fillMaxSize()
                             .windowInsetsPadding(WindowInsets.safeDrawing)
                             .padding(horizontal = 20.dp, vertical = 10.dp)
@@ -854,6 +916,7 @@ fun FullScreenPlayerOverlay(
 
                                     AnimatedContent(
                                         targetState = track,
+                                        contentKey = { it.id },
                                         transitionSpec = {
                                             if (settings.animationsLevel == "minimal") {
                                                 fadeIn(tween(140)) togetherWith fadeOut(tween(120))
@@ -868,7 +931,9 @@ fun FullScreenPlayerOverlay(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
                                                 .size(stillCoverDp)
-                                                .graphicsLayer { translationX = coverSwipeX.value }
+                                                .graphicsLayer {
+                                                    translationX = if (isDraggingCover) coverDragX.floatValue else coverSwipeX.value
+                                                }
                                                 .pointerInput(activeTrack.id) {
                                                     detectTapGestures(
                                                         onDoubleTap = {
@@ -880,8 +945,14 @@ fun FullScreenPlayerOverlay(
                                                 .pointerInput(activeTrack.id, settings.swipeCoverToSkipEnabled) {
                                                     if (!settings.swipeCoverToSkipEnabled) return@pointerInput
                                                     detectHorizontalDragGestures(
+                                                        onDragStart = {
+                                                            coverDragX.floatValue = 0f
+                                                            isDraggingCover = true
+                                                        },
                                                         onDragEnd = {
-                                                            val dx = coverSwipeX.value
+                                                            val dx = coverDragX.floatValue
+                                                            isDraggingCover = false
+                                                            coverDragX.floatValue = 0f
                                                             if (dx < -110f) {
                                                                 if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                                 actions.onSkipNext()
@@ -890,19 +961,24 @@ fun FullScreenPlayerOverlay(
                                                                 actions.onSkipPrevious()
                                                             }
                                                             coroutineScope.launch {
+                                                                coverSwipeX.snapTo(dx)
                                                                 coverSwipeX.animateTo(
                                                                     0f,
-                                                                    spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium)
+                                                                    spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium)
                                                                 )
                                                             }
                                                         },
                                                         onDragCancel = {
-                                                            coroutineScope.launch { coverSwipeX.animateTo(0f) }
+                                                            val dx = coverDragX.floatValue
+                                                            isDraggingCover = false
+                                                            coverDragX.floatValue = 0f
+                                                            coroutineScope.launch {
+                                                                coverSwipeX.snapTo(dx)
+                                                                coverSwipeX.animateTo(0f)
+                                                            }
                                                         },
                                                         onHorizontalDrag = { _, dragAmount ->
-                                                            coroutineScope.launch {
-                                                                coverSwipeX.snapTo((coverSwipeX.value + dragAmount).coerceIn(-220f, 220f))
-                                                            }
+                                                            coverDragX.floatValue = (coverDragX.floatValue + dragAmount).coerceIn(-220f, 220f)
                                                         }
                                                     )
                                                 }
@@ -959,6 +1035,7 @@ fun FullScreenPlayerOverlay(
                                 ) {
                                     AnimatedContent(
                                         targetState = track,
+                                        contentKey = { it.id },
                                         transitionSpec = {
                                             if (settings.animationsLevel == "minimal") {
                                                 fadeIn(tween(120)) togetherWith fadeOut(tween(100))
@@ -1674,28 +1751,149 @@ fun EqualizerBottomSheet(
     onDeleteDeviceProfile: (String) -> Unit = {}
 ) {
     val strings = rememberAppStrings()
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dbUnit = if (strings.isEnglish) "dB" else "дБ"
+    val eqAccent = MaterialTheme.colorScheme.primary
+    val eqOnAccent = MaterialTheme.colorScheme.onPrimary
+    val cardGroupTopShape = remember { RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 6.dp, bottomEnd = 6.dp) }
+    val cardGroupMidShape = remember { RoundedCornerShape(6.dp) }
+    val cardGroupBottomShape = remember { RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 20.dp, bottomEnd = 20.dp) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        dragHandle = null,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
+            // Pixel Player EQ Top Header Bar
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(text = strings.menuEqualizer, style = MaterialTheme.typography.headlineSmall)
-                Switch(checked = eqState.isEnabled, onCheckedChange = onToggleEnabled)
+                Surface(
+                    onClick = onDismiss,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .minimumInteractiveComponentSize()
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = strings.closeBtn,
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (eqState.isEnabled) eqAccent.copy(alpha = 0.35f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                    )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.GraphicEq,
+                            contentDescription = null,
+                            tint = if (eqState.isEnabled) eqAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = strings.menuEqualizer,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = {
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleEnabled(!eqState.isEnabled)
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (eqState.isEnabled) eqAccent else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = if (eqState.isEnabled) eqOnAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .minimumInteractiveComponentSize()
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Filled.PowerSettingsNew,
+                            contentDescription = strings.menuEqualizer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
             }
 
+            // Preset Capsule Strip
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(EqPreset.entries) { preset ->
+                    val isSelected = eqState.selectedPreset == preset && eqState.isEnabled
+                    Surface(
+                        onClick = {
+                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectPreset(preset)
+                        },
+                        shape = CircleShape,
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        border = if (isSelected) BorderStroke(1.dp, eqAccent.copy(alpha = 0.45f)) else null
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = strings.eqPresetName(preset),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bluetooth / Device EQ Profiles Card
             if (btDeviceName.isNotBlank() || savedDeviceProfiles.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1762,297 +1960,755 @@ fun EqualizerBottomSheet(
                 }
             }
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(EqPreset.entries) { preset ->
-                    FilterChip(
-                        selected = eqState.selectedPreset == preset && eqState.isEnabled,
-                        onClick = { onSelectPreset(preset) },
-                        label = { Text(strings.eqPresetName(preset)) }
-                    )
-                }
-            }
-
-            eqState.bandLevelsMillibels.forEachIndexed { idx, level ->
-                val label = eqState.bandFreqLabels.getOrElse(idx) { "${idx + 1}" }
-                val dbText = "%+.1f %s".format(level / 100f, dbUnit)
-                Column {
+            // Pixel Player Central 5-Band Vertical Capsule Equalizer Card
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp)
+                ) {
                     Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(text = label, style = MaterialTheme.typography.labelMedium)
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (eqState.isEnabled) 0.9f else 0.45f)
+                        ) {
+                            Text(
+                                text = strings.eqPresetName(eqState.selectedPreset),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                            )
+                        }
                         Text(
-                            text = dbText,
+                            text = if (eqState.isEnabled) {
+                                "${eqState.bandLevelsMillibels.size} ${if (strings.isEnglish) "bands active" else "полос активно"}"
+                            } else {
+                                if (strings.isEnglish) "Bypassed" else "Отключён"
+                            },
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = level.toFloat(),
-                        onValueChange = { onBandChange(idx, it.toInt()) },
-                        valueRange = eqState.minMillibels.toFloat()..eqState.maxMillibels.toFloat()
-                    )
-                }
-            }
-
-            Column {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(text = strings.settingsBassBoost, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = "${eqState.bassBoostStrength / 10}%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Slider(
-                    value = eqState.bassBoostStrength.toFloat(),
-                    onValueChange = { onBassBoostChange(it.toInt()) },
-                    valueRange = 0f..1000f
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(text = strings.settingsLoudnessTitle, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = strings.settingsLoudnessSub,
-                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                }
-                Switch(checked = eqState.loudnessEnabled, onCheckedChange = onToggleLoudness)
-            }
 
-            AnimatedVisibility(visible = eqState.loudnessEnabled) {
-                Column {
+                    PixelEqCurveGraph(
+                        bandLevelsMb = eqState.bandLevelsMillibels,
+                        minMb = eqState.minMillibels,
+                        maxMb = eqState.maxMillibels,
+                        bassBoostStrength = eqState.bassBoostStrength,
+                        enabled = eqState.isEnabled,
+                        accentColor = eqAccent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(66.dp)
+                    )
+
                     Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(216.dp)
                     ) {
-                        Text(
-                            text = if (strings.isEnglish) "Boost Gain" else "Прирост громкости",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                        Text(
-                            text = "+%.1f %s".format(eqState.loudnessGainMb / 100f, dbUnit),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = eqState.loudnessGainMb.toFloat(),
-                        onValueChange = { onLoudnessGainChange(it.toInt()) },
-                        valueRange = 0f..1500f
-                    )
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.SpatialAudioOff,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(text = strings.settingsSpatialTitle, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = strings.settingsSpatialSub,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Switch(checked = eqState.virtualizerEnabled, onCheckedChange = onToggleVirtualizer)
-            }
-
-            AnimatedVisibility(visible = eqState.virtualizerEnabled) {
-                Column {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(text = strings.settingsSpatialStrength, style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            text = "${eqState.virtualizerStrength / 10}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = eqState.virtualizerStrength.toFloat(),
-                        onValueChange = { onVirtualizerStrengthChange(it.toInt()) },
-                        valueRange = 0f..1000f
-                    )
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-            // Stereo L / R Balance Slider
-            Column {
-                val pct = (eqState.stereoBalance * 100).roundToInt()
-                val balLabel = when {
-                    pct < -3 -> "${strings.stereoLeftChannel} ${-pct}%"
-                    pct > 3 -> "${strings.stereoRightChannel} +$pct%"
-                    else -> strings.stereoCenterChannel
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Balance,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = strings.stereoBalanceTitle, style = MaterialTheme.typography.titleSmall)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = balLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        if (abs(eqState.stereoBalance) > 0.03f) {
-                            TextButton(onClick = { onStereoBalanceChange(0f) }) {
-                                Text(strings.stereoCenterChannel, style = MaterialTheme.typography.labelSmall)
-                            }
+                        eqState.bandLevelsMillibels.forEachIndexed { idx, level ->
+                            val freqLabel = eqState.bandFreqLabels.getOrElse(idx) { "${idx + 1}" }
+                            val dbValue = level / 100f
+                            val dbText = "%+.1f".format(dbValue)
+                            PixelVerticalEqBandSlider(
+                                freqLabel = freqLabel,
+                                dbLabel = dbText,
+                                levelMb = level,
+                                minMb = eqState.minMillibels,
+                                maxMb = eqState.maxMillibels,
+                                enabled = eqState.isEnabled,
+                                onValueChange = { onBandChange(idx, it) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
                         }
                     }
                 }
-                Text(
-                    text = strings.stereoBalanceSub,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            }
+
+            // Pixel Player 3 Side-by-Side Rotary Arc Dial Cards (Bass Boost / Virtualizer / Loudness)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val bassDbLift = (eqState.bassBoostStrength / 1000f) * 7.8f
+                PixelRotaryDialCard(
+                    title = strings.settingsBassBoost,
+                    valueLabel = "${eqState.bassBoostStrength / 10}%",
+                    subLabel = if (eqState.bassBoostStrength > 0) "+%.1f %s".format(bassDbLift, dbUnit)
+                    else (if (strings.isEnglish) "Sub-bass" else "Суб-бас"),
+                    fraction = (eqState.bassBoostStrength / 1000f).coerceIn(0f, 1f),
+                    enabled = eqState.bassBoostStrength > 0,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onFractionChange = { frac ->
+                        onBassBoostChange((frac * 1000f).roundToInt().coerceIn(0, 1000))
+                    },
+                    onToggleEnabled = { turnOn ->
+                        onBassBoostChange(if (turnOn) eqState.bassBoostStrength.coerceAtLeast(520) else 0)
+                    },
+                    modifier = Modifier.weight(1f)
                 )
-                Slider(
-                    value = eqState.stereoBalance,
-                    onValueChange = onStereoBalanceChange,
-                    valueRange = -1f..1f,
-                    modifier = Modifier.testTag("eq_stereo_balance_slider")
+                PixelRotaryDialCard(
+                    title = strings.settingsSpatialTitle,
+                    valueLabel = "${eqState.virtualizerStrength / 10}%",
+                    subLabel = if (eqState.virtualizerEnabled) {
+                        if (strings.isEnglish) "3D Wide" else "3D Сцена"
+                    } else {
+                        if (strings.isEnglish) "Stereo" else "Стерео"
+                    },
+                    fraction = (eqState.virtualizerStrength / 1000f).coerceIn(0f, 1f),
+                    enabled = eqState.virtualizerEnabled,
+                    accentColor = MaterialTheme.colorScheme.tertiary,
+                    onFractionChange = { frac ->
+                        if (!eqState.virtualizerEnabled && frac > 0.02f) onToggleVirtualizer(true)
+                        onVirtualizerStrengthChange((frac * 1000f).roundToInt().coerceIn(0, 1000))
+                    },
+                    onToggleEnabled = onToggleVirtualizer,
+                    modifier = Modifier.weight(1f)
                 )
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                PixelRotaryDialCard(
+                    title = strings.settingsLoudnessTitle,
+                    valueLabel = "+%.1f %s".format(eqState.loudnessGainMb / 100f, dbUnit),
+                    subLabel = if (strings.isEnglish) "Dynamic" else "Гейн",
+                    fraction = (eqState.loudnessGainMb / 1500f).coerceIn(0f, 1f),
+                    enabled = eqState.loudnessEnabled,
+                    accentColor = MaterialTheme.colorScheme.secondary,
+                    onFractionChange = { frac ->
+                        if (!eqState.loudnessEnabled && frac > 0.02f) onToggleLoudness(true)
+                        onLoudnessGainChange((frac * 1500f).roundToInt().coerceIn(0, 1500))
+                    },
+                    onToggleEnabled = onToggleLoudness,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Grouped Tone & Balance Section
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Surface(
+                    shape = cardGroupTopShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(strings.stereoLeftChannel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(strings.stereoCenterChannel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(strings.stereoRightChannel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Filled.Hearing, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(strings.monoAudioTitle, style = MaterialTheme.typography.titleSmall)
-                        Text(strings.monoAudioSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        val pct = (eqState.stereoBalance * 100).roundToInt()
+                        val balLabel = when {
+                            pct < -3 -> "${strings.stereoLeftChannel} ${-pct}%"
+                            pct > 3 -> "${strings.stereoRightChannel} +$pct%"
+                            else -> strings.stereoCenterChannel
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Filled.Balance,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = strings.stereoBalanceTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = balLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (abs(eqState.stereoBalance) > 0.03f) {
+                                    TextButton(onClick = { onStereoBalanceChange(0f) }) {
+                                        Text(strings.stereoCenterChannel, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = strings.stereoBalanceSub,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Slider(
+                            value = eqState.stereoBalance,
+                            onValueChange = onStereoBalanceChange,
+                            valueRange = -1f..1f,
+                            modifier = Modifier.testTag("eq_stereo_balance_slider")
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(strings.stereoLeftChannel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(strings.stereoCenterChannel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(strings.stereoRightChannel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
-                Switch(checked = eqState.monoAudioEnabled, onCheckedChange = onToggleMonoAudio)
-            }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(strings.normalizeVolumeTitle, style = MaterialTheme.typography.titleSmall)
-                    Text(strings.normalizeVolumeSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = eqState.normalizeVolumeEnabled, onCheckedChange = onToggleNormalizeVolume)
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(strings.skipSilenceTitle, style = MaterialTheme.typography.titleSmall)
-                    Text(strings.skipSilenceSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(checked = eqState.skipSilenceEnabled, onCheckedChange = onToggleSkipSilence)
-            }
-
-            Column {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                Surface(
+                    shape = cardGroupBottomShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.audioPitchTitle, style = MaterialTheme.typography.titleSmall)
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(strings.audioPitchTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(
+                                text = "%.2fx".format(eqState.audioPitch),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Slider(
+                            value = eqState.audioPitch,
+                            onValueChange = onAudioPitchChange,
+                            valueRange = 0.75f..1.25f
+                        )
                     }
-                    Text(
-                        text = "%.2fx".format(eqState.audioPitch),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                 }
-                Slider(
-                    value = eqState.audioPitch,
-                    onValueChange = onAudioPitchChange,
-                    valueRange = 0.75f..1.25f
-                )
             }
 
-            OutlinedButton(
+            // Grouped Audio Toggles Section
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Surface(
+                    shape = cardGroupTopShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Filled.Hearing, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(strings.monoAudioTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(strings.monoAudioSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Switch(checked = eqState.monoAudioEnabled, onCheckedChange = onToggleMonoAudio)
+                    }
+                }
+
+                Surface(
+                    shape = cardGroupMidShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.normalizeVolumeTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(strings.normalizeVolumeSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Switch(checked = eqState.normalizeVolumeEnabled, onCheckedChange = onToggleNormalizeVolume)
+                    }
+                }
+
+                Surface(
+                    shape = cardGroupBottomShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.skipSilenceTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(strings.skipSilenceSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Switch(checked = eqState.skipSilenceEnabled, onCheckedChange = onToggleSkipSilence)
+                    }
+                }
+            }
+
+            FilledTonalButton(
                 onClick = onResetDsp,
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(48.dp)
                     .testTag("eq_reset_dsp_button")
             ) {
-                Text(strings.settingsResetDspBtn)
+                Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(strings.settingsResetDspBtn, fontWeight = FontWeight.SemiBold)
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun PixelVerticalEqBandSlider(
+    freqLabel: String,
+    dbLabel: String,
+    levelMb: Int,
+    minMb: Int,
+    maxMb: Int,
+    enabled: Boolean,
+    onValueChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val span = (maxMb - minMb).coerceAtLeast(1)
+    val fraction = ((levelMb - minMb).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+    val thumbShape = remember { PolygonShape(ExpressivePolygons.Cookie12) }
+    val activeColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val activeTrackBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    val onThumbColor = if (enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.surface
+    var trackHeightPx by remember { mutableIntStateOf(1) }
+    val thumbSizeDp = 26.dp
+    val thumbHalfPx = with(density) { (thumbSizeDp / 2).toPx() }
+    var lastHapticZero by remember(levelMb == 0) { mutableStateOf(levelMb == 0) }
+
+    fun mapYToMb(yPx: Float): Int {
+        val h = trackHeightPx.toFloat().coerceAtLeast(thumbHalfPx * 2f + 1f)
+        val usable = (h - thumbHalfPx * 2f).coerceAtLeast(1f)
+        val norm = 1f - ((yPx - thumbHalfPx) / usable).coerceIn(0f, 1f)
+        val raw = minMb + (norm * span).roundToInt()
+        val snapped = if (abs(raw) <= 65) 0 else raw
+        if (snapped == 0 && !lastHapticZero && hapticsEnabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        lastHapticZero = snapped == 0
+        return snapped.coerceIn(minMb, maxMb)
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier
+    ) {
+        Text(
+            text = dbLabel,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (abs(levelMb) > 50 && enabled) FontWeight.Bold else FontWeight.Medium,
+            color = if (abs(levelMb) > 50 && enabled) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .onSizeChanged { trackHeightPx = it.height }
+                .pointerInput(minMb, maxMb) {
+                    detectTapGestures { offset ->
+                        onValueChange(mapYToMb(offset.y))
+                    }
+                }
+                .pointerInput(minMb, maxMb) {
+                    detectVerticalDragGestures { change, _ ->
+                        change.consume()
+                        onValueChange(mapYToMb(change.position.y))
+                    }
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val cx = size.width / 2f
+                val trackW = 16.dp.toPx()
+                val usableH = (size.height - thumbHalfPx * 2f).coerceAtLeast(1f)
+                val topY = thumbHalfPx
+                val bottomY = size.height - thumbHalfPx
+                val thumbY = topY + usableH * (1f - fraction)
+                val zeroY = topY + usableH * (1f - ((-minMb).toFloat() / span.toFloat()).coerceIn(0f, 1f))
+
+                // Capsule Background Track
+                drawRoundRect(
+                    color = activeTrackBg,
+                    topLeft = Offset(cx - trackW / 2f, topY - 4.dp.toPx()),
+                    size = Size(trackW, usableH + 8.dp.toPx()),
+                    cornerRadius = CornerRadius(trackW / 2f, trackW / 2f)
+                )
+
+                // Zero dB Center Tick
+                drawLine(
+                    color = activeColor.copy(alpha = 0.28f),
+                    start = Offset(cx - trackW * 0.85f, zeroY),
+                    end = Offset(cx + trackW * 0.85f, zeroY),
+                    strokeWidth = 1.5.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+
+                // Active Capsule Fill from Bottom up to Thumb
+                val fillHeight = ((bottomY + 4.dp.toPx()) - thumbY).coerceAtLeast(0f)
+                if (fillHeight > 1f) {
+                    drawRoundRect(
+                        color = activeColor.copy(alpha = if (enabled) 0.42f else 0.20f),
+                        topLeft = Offset(cx - trackW / 2f, thumbY),
+                        size = Size(trackW, fillHeight),
+                        cornerRadius = CornerRadius(trackW / 2f, trackW / 2f)
+                    )
+                }
+            }
+
+            // Scalloped Cookie12 Thumb
+            val usableH = (trackHeightPx.toFloat() - thumbHalfPx * 2f).coerceAtLeast(1f)
+            val thumbCenterY = thumbHalfPx + usableH * (1f - fraction)
+            val thumbOffsetY = (thumbCenterY - trackHeightPx / 2f).roundToInt()
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .offset { IntOffset(0, thumbOffsetY) }
+                    .size(thumbSizeDp)
+                    .clip(thumbShape)
+                    .background(activeColor)
+                    .border(1.5.dp, MaterialTheme.colorScheme.surface.copy(alpha = 0.45f), thumbShape)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(onThumbColor)
+                )
+            }
+        }
+
+        Text(
+            text = freqLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun PixelEqCurveGraph(
+    bandLevelsMb: List<Int>,
+    minMb: Int,
+    maxMb: Int,
+    bassBoostStrength: Int,
+    enabled: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val activeColor = if (enabled) accentColor else MaterialTheme.colorScheme.outline
+    val bgSurface = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+    val zeroLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.22f)
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(bgSurface)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val span = (maxMb - minMb).coerceAtLeast(1).toFloat()
+            val padX = 14.dp.toPx()
+            val padY = 10.dp.toPx()
+            val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+            val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
+            val zeroNorm = ((-minMb).toFloat() / span).coerceIn(0f, 1f)
+            val zeroY = padY + usableH * (1f - zeroNorm)
+
+            // Center 0 dB reference line & top/bottom subtle guides
+            drawLine(
+                color = zeroLineColor,
+                start = Offset(padX, zeroY),
+                end = Offset(size.width - padX, zeroY),
+                strokeWidth = 1.dp.toPx()
+            )
+            drawLine(
+                color = zeroLineColor.copy(alpha = 0.12f),
+                start = Offset(padX, padY),
+                end = Offset(size.width - padX, padY),
+                strokeWidth = 0.8.dp.toPx()
+            )
+            drawLine(
+                color = zeroLineColor.copy(alpha = 0.12f),
+                start = Offset(padX, size.height - padY),
+                end = Offset(size.width - padX, size.height - padY),
+                strokeWidth = 0.8.dp.toPx()
+            )
+
+            if (bandLevelsMb.isEmpty()) return@Canvas
+
+            val bassLiftMb = (bassBoostStrength / 1000f) * 650f
+            val points = bandLevelsMb.mapIndexed { idx, mb ->
+                val effectiveMb = if (idx == 0) mb + bassLiftMb else if (idx == 1) mb + bassLiftMb * 0.4f else mb.toFloat()
+                val clampedMb = effectiveMb.coerceIn(minMb.toFloat(), maxMb.toFloat())
+                val norm = ((clampedMb - minMb) / span).coerceIn(0f, 1f)
+                val x = if (bandLevelsMb.size == 1) size.width / 2f
+                else padX + (idx.toFloat() / (bandLevelsMb.size - 1)) * usableW
+                val y = padY + usableH * (1f - norm)
+                Offset(x, y)
+            }
+
+            val curvePath = androidx.compose.ui.graphics.Path().apply {
+                moveTo(points.first().x, points.first().y)
+                for (i in 0 until points.lastIndex) {
+                    val p0 = points[i]
+                    val p1 = points[i + 1]
+                    val midX = (p0.x + p1.x) * 0.5f
+                    cubicTo(midX, p0.y, midX, p1.y, p1.x, p1.y)
+                }
+            }
+
+            val fillPath = androidx.compose.ui.graphics.Path().apply {
+                addPath(curvePath)
+                lineTo(points.last().x, zeroY)
+                lineTo(points.first().x, zeroY)
+                close()
+            }
+
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        activeColor.copy(alpha = if (enabled) 0.34f else 0.14f),
+                        activeColor.copy(alpha = 0.03f)
+                    )
+                )
+            )
+            drawPath(
+                path = curvePath,
+                color = activeColor.copy(alpha = 0.28f),
+                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawPath(
+                path = curvePath,
+                color = activeColor,
+                style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            points.forEach { pt ->
+                drawCircle(
+                    color = activeColor.copy(alpha = 0.25f),
+                    radius = 5.5.dp.toPx(),
+                    center = pt
+                )
+                drawCircle(
+                    color = activeColor,
+                    radius = 3.dp.toPx(),
+                    center = pt
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PixelRotaryDialCard(
+    title: String,
+    valueLabel: String,
+    subLabel: String,
+    fraction: Float,
+    enabled: Boolean,
+    accentColor: Color,
+    onFractionChange: (Float) -> Unit,
+    onToggleEnabled: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeAccent = if (enabled) accentColor else MaterialTheme.colorScheme.outline
+    val trackBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    var dialSizePx by remember { mutableIntStateOf(1) }
+
+    fun mapAngleToFraction(touch: Offset): Float {
+        val cx = dialSizePx / 2f
+        val cy = dialSizePx / 2f
+        var angleDeg = (atan2(touch.y - cy, touch.x - cx) * (180.0 / PI)).toFloat()
+        if (angleDeg < 0f) angleDeg += 360f
+        val rel = (angleDeg - 135f + 360f) % 360f
+        val clamped = when {
+            rel <= 270f -> rel
+            rel <= 315f -> 270f
+            else -> 0f
+        }
+        return (clamped / 270f).coerceIn(0f, 1f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (enabled) activeAccent.copy(alpha = 0.38f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)
+        ),
+        modifier = modifier
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(80.dp)
+                    .onSizeChanged { dialSizePx = minOf(it.width, it.height) }
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            onFractionChange(mapAngleToFraction(offset))
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            onFractionChange(mapAngleToFraction(change.position))
+                        }
+                    }
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokePx = 6.5.dp.toPx()
+                    val pad = strokePx / 2f + 4.dp.toPx()
+                    val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
+                    val topLeft = Offset(pad, pad)
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val radius = arcSize.width / 2f
+
+                    // Subtle tick marks around outer ring
+                    val outerR = radius + 3.5.dp.toPx()
+                    val tickCount = 9
+                    for (t in 0..tickCount) {
+                        val tickFrac = t.toFloat() / tickCount.toFloat()
+                        val tickRad = (135f + 270f * tickFrac) * (PI / 180.0)
+                        val isActiveTick = tickFrac <= fraction + 0.02f && enabled
+                        drawCircle(
+                            color = if (isActiveTick) activeAccent.copy(alpha = 0.7f)
+                            else trackBg.copy(alpha = 0.9f),
+                            radius = 1.2.dp.toPx(),
+                            center = Offset(
+                                x = center.x + (outerR * cos(tickRad)).toFloat(),
+                                y = center.y + (outerR * sin(tickRad)).toFloat()
+                            )
+                        )
+                    }
+
+                    drawArc(
+                        color = trackBg,
+                        startAngle = 135f,
+                        sweepAngle = 270f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    )
+
+                    val sweep = (270f * fraction.coerceIn(0f, 1f)).coerceAtLeast(0f)
+                    if (sweep > 0.5f) {
+                        if (enabled) {
+                            drawArc(
+                                color = activeAccent.copy(alpha = 0.24f),
+                                startAngle = 135f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokePx * 1.85f, cap = StrokeCap.Round)
+                            )
+                        }
+                        drawArc(
+                            color = activeAccent,
+                            startAngle = 135f,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                        )
+                    }
+
+                    val rad = ((135f + sweep) * (PI / 180.0))
+                    val dotCenter = Offset(
+                        x = center.x + (radius * cos(rad)).toFloat(),
+                        y = center.y + (radius * sin(rad)).toFloat()
+                    )
+                    drawCircle(
+                        color = activeAccent,
+                        radius = 5.dp.toPx(),
+                        center = dotCenter
+                    )
+                }
+
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = valueLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (enabled) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = subLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            com.example.ui.components.PixelToggleSwitch(
+                checked = enabled,
+                onCheckedChange = onToggleEnabled,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = 0.84f
+                    scaleY = 0.84f
+                }
+            )
         }
     }
 }
@@ -2068,50 +2724,82 @@ fun SleepTimerBottomSheet(
 ) {
     val strings = rememberAppStrings()
     val presets = listOf(10, 15, 30, 45, 60)
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Text(text = strings.sleepTimerTitle, style = MaterialTheme.typography.headlineSmall)
-            if (remainingSec != null) {
-                Text(
-                    text = "${strings.sleepPauseInPrefix} ${formatDuration(remainingSec * 1000L)}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = strings.sleepTimerFadeOutTitle, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = strings.sleepTimerFadeOutSub,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Bedtime,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Switch(
-                        checked = fadeOutEnabled,
-                        onCheckedChange = onToggleFadeOut,
-                        modifier = Modifier.testTag("sleep_timer_fadeout_switch")
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = strings.sleepTimerTitle,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
                     )
                 }
+                if (remainingSec != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = formatDuration(remainingSec * 1000L),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        )
+                    }
+                }
             }
-            presets.forEach { mins ->
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            com.example.ui.components.PixelGroupedSwitchRow(
+                icon = Icons.AutoMirrored.Filled.VolumeUp,
+                title = strings.sleepTimerFadeOutTitle,
+                subtitle = strings.sleepTimerFadeOutSub,
+                checked = fadeOutEnabled,
+                onCheckedChange = onToggleFadeOut,
+                badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = RoundedCornerShape(20.dp),
+                switchTestTag = "sleep_timer_fadeout_switch"
+            )
+
+            com.example.ui.components.PixelSectionHeader(
+                title = if (strings.isEnglish) "Timer Presets" else "Интервалы"
+            )
+
+            presets.forEachIndexed { idx, mins ->
                 val interaction = remember { MutableInteractionSource() }
                 Surface(
                     onClick = {
@@ -2119,31 +2807,50 @@ fun SleepTimerBottomSheet(
                         onDismiss()
                     },
                     interactionSource = interaction,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = com.example.ui.components.pixelGroupShape(idx, presets.size),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .expressivePressBounce(interaction, pressedScale = 1.035f)
+                        .expressivePressBounce(interaction, pressedScale = 1.02f)
+                        .minimumInteractiveComponentSize()
                 ) {
-                    Text(
-                        text = "$mins ${strings.minutesUnit}",
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(16.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            text = "$mins ${strings.minutesUnit}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
+
             if (remainingSec != null) {
+                Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = {
                         onSelectMinutes(null)
                         onDismiss()
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
                 ) {
-                    Text(strings.disableTimer)
+                    Text(strings.disableTimer, fontWeight = FontWeight.SemiBold)
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
         }
     }
 }
@@ -2156,30 +2863,53 @@ fun TrackInfoDialog(
     val strings = rememberAppStrings()
     val kbpsUnit = if (strings.isEnglish) "kbps" else "кбит/с"
     val hzUnit = if (strings.isEnglish) "Hz" else "Гц"
+    val infoItems = buildList {
+        add(strings.trackInfoArtist to track.artist)
+        add(strings.trackInfoAlbum to track.album)
+        add(strings.trackInfoFormat to track.audioFormat.uppercase())
+        if (track.bitrateKbps > 0) {
+            add(strings.trackInfoBitrate to "${track.bitrateKbps} $kbpsUnit")
+        }
+        add(strings.trackInfoSampleRate to "${track.sampleRateHz} $hzUnit")
+        add(strings.trackInfoDuration to formatDuration(track.durationMs))
+        add(strings.trackInfoPlays to track.playCount.toString())
+        add(
+            (if (strings.isEnglish) "Source" else "Статус") to
+                if (track.isPlayableOffline) strings.trackInfoStatusOffline else strings.trackInfoStatusOnline
+        )
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(track.title, style = MaterialTheme.typography.headlineSmall) },
+        title = {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("${strings.trackInfoArtist}: ${track.artist}", style = MaterialTheme.typography.bodyMedium)
-                Text("${strings.trackInfoAlbum}: ${track.album}", style = MaterialTheme.typography.bodyMedium)
-                Text("${strings.trackInfoFormat}: ${track.audioFormat}", style = MaterialTheme.typography.bodyMedium)
-                if (track.bitrateKbps > 0) {
-                    Text("${strings.trackInfoBitrate}: ${track.bitrateKbps} $kbpsUnit", style = MaterialTheme.typography.bodyMedium)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                infoItems.forEachIndexed { idx, (label, value) ->
+                    com.example.ui.components.PixelGroupedInfoRow(
+                        label = label,
+                        value = value,
+                        shape = com.example.ui.components.pixelGroupShape(idx, infoItems.size),
+                        valueColor = if (idx == infoItems.lastIndex) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface
+                    )
                 }
-                Text("${strings.trackInfoSampleRate}: ${track.sampleRateHz} $hzUnit", style = MaterialTheme.typography.bodyMedium)
-                Text("${strings.trackInfoDuration}: ${formatDuration(track.durationMs)}", style = MaterialTheme.typography.bodyMedium)
-                Text("${strings.trackInfoPlays}: ${track.playCount}", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = if (track.isPlayableOffline) strings.trackInfoStatusOffline else strings.trackInfoStatusOnline,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(strings.closeBtn) }
+            Button(
+                onClick = onDismiss,
+                shape = CircleShape
+            ) {
+                Text(strings.closeBtn)
+            }
         }
     )
 }
@@ -2382,18 +3112,21 @@ private fun MiniPlayerProgressBar(
     trackColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val prog by progressFlow.collectAsStateWithLifecycle()
-    val durationMs = prog.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
-    val progress = if (durationMs > 0L) {
-        (prog.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
-    LinearProgressIndicator(
-        progress = { progress },
-        modifier = modifier,
-        color = accentColor,
-        trackColor = trackColor
-    )
+    val progState = progressFlow.collectAsStateWithLifecycle()
+    Canvas(modifier = modifier) {
+        val prog = progState.value
+        val durationMs = prog.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
+        val progress = if (durationMs > 0L) {
+            (prog.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+        drawRect(color = trackColor)
+        if (progress > 0.001f) {
+            drawRect(
+                color = accentColor,
+                size = Size(width = size.width * progress, height = size.height)
+            )
+        }
+    }
 }
 
 @Composable

@@ -25,6 +25,7 @@ import com.example.ui.theme.MorphPolygonShape
 import com.example.ui.theme.PolygonShape
 import com.example.widget.VolnaWidgetUpdater
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -350,13 +351,13 @@ class ExampleRobolectricTest {
     assertEquals(1.0f, defaults.lyricsFontSizeScale, 0.001f)
     assertEquals(1.0f, defaults.defaultPlaybackSpeed, 0.001f)
     assertEquals(100, defaults.coverCacheLimitMb)
-    assertTrue(defaults.blurEnabled)
+    assertFalse(defaults.blurEnabled)
     assertTrue(defaults.sleepTimerFadeOut)
     assertTrue(defaults.autoScanLrcEnabled)
     assertTrue(defaults.smoothCornersEnabled)
     assertTrue(defaults.swipeCoverToSkipEnabled)
     assertTrue(defaults.showMiniPlayerProgress)
-    assertTrue(defaults.frostedPlayerBackdrop)
+    assertFalse(defaults.frostedPlayerBackdrop)
     assertTrue(defaults.playlistCoverZoomOnPause)
 
     val ru = resolveAppStrings("ru")

@@ -168,9 +168,23 @@ fun LibraryScreen(
 ) {
     val strings = rememberAppStrings()
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
-    val tabStates = LibraryTabMode.entries.associateWith { rememberLazyListState() }
+    val playlistsListState = rememberLazyListState()
+    val albumsListState = rememberLazyListState()
+    val artistsListState = rememberLazyListState()
+    val foldersListState = rememberLazyListState()
+    val allTracksListState = rememberLazyListState()
+    val likedListState = rememberLazyListState()
+    val downloadedListState = rememberLazyListState()
     var selectedTab by remember { mutableStateOf(LibraryTabMode.PLAYLISTS) }
-    val activeListState = tabStates.getValue(selectedTab)
+    val activeListState = when (selectedTab) {
+        LibraryTabMode.PLAYLISTS -> playlistsListState
+        LibraryTabMode.ALBUMS -> albumsListState
+        LibraryTabMode.ARTISTS -> artistsListState
+        LibraryTabMode.FOLDERS -> foldersListState
+        LibraryTabMode.ALL_TRACKS -> allTracksListState
+        LibraryTabMode.LIKED -> likedListState
+        LibraryTabMode.DOWNLOADED -> downloadedListState
+    }
     val isScrolledDown by remember(selectedTab) {
         derivedStateOf {
             activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 48
@@ -539,19 +553,27 @@ fun LibraryScreen(
                 targetState = selectedTab,
                 transitionSpec = {
                     val forward = targetState.ordinal >= initialState.ordinal
-                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) {
-                        if (forward) it / 4 else -it / 4
-                    } + fadeIn(tween(180))) togetherWith
-                        (slideOutHorizontally(tween(170, easing = FastOutSlowInEasing)) {
-                            if (forward) -it / 5 else it / 5
-                        } + fadeOut(tween(140)))
+                    (slideInHorizontally(tween(175, easing = FastOutSlowInEasing)) {
+                        if (forward) it / 5 else -it / 5
+                    } + fadeIn(tween(150))) togetherWith
+                        (slideOutHorizontally(tween(140, easing = FastOutSlowInEasing)) {
+                            if (forward) -it / 6 else it / 6
+                        } + fadeOut(tween(120)))
                 },
                 label = "libraryTabContent",
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) { currentTab ->
-                val tabListState = tabStates.getValue(currentTab)
+                val tabListState = when (currentTab) {
+                    LibraryTabMode.PLAYLISTS -> playlistsListState
+                    LibraryTabMode.ALBUMS -> albumsListState
+                    LibraryTabMode.ARTISTS -> artistsListState
+                    LibraryTabMode.FOLDERS -> foldersListState
+                    LibraryTabMode.ALL_TRACKS -> allTracksListState
+                    LibraryTabMode.LIKED -> likedListState
+                    LibraryTabMode.DOWNLOADED -> downloadedListState
+                }
                 LazyColumn(
                     state = tabListState,
                     modifier = Modifier.fillMaxSize(),
@@ -582,8 +604,6 @@ fun LibraryScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp, vertical = 5.dp)
-                                            .animateItem()
-                                            .expressivePressBounce(interactionSource)
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -652,8 +672,7 @@ fun LibraryScreen(
                                         artworkResName = album.artworkResName,
                                         artworkUrl = album.artworkUrl,
                                         fallbackIcon = Icons.Filled.Album,
-                                        onClick = { onOpenAlbum(album) },
-                                        modifier = Modifier.animateItem()
+                                        onClick = { onOpenAlbum(album) }
                                     )
                                 }
                             }
@@ -679,8 +698,7 @@ fun LibraryScreen(
                                         artworkResName = artist.artworkResName,
                                         artworkUrl = artist.artworkUrl,
                                         fallbackIcon = Icons.Filled.Person,
-                                        onClick = { onOpenArtist(artist) },
-                                        modifier = Modifier.animateItem()
+                                        onClick = { onOpenArtist(artist) }
                                     )
                                 }
                             }
@@ -705,7 +723,6 @@ fun LibraryScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp, vertical = 5.dp)
-                                            .animateItem()
                                     ) {
                                         rowFolders.forEach { folder ->
                                             val interactionSource = remember { MutableInteractionSource() }
@@ -715,9 +732,7 @@ fun LibraryScreen(
                                                 shape = folderCardShape,
                                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                                 contentColor = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .expressivePressBounce(interactionSource)
+                                                modifier = Modifier.weight(1f)
                                             ) {
                                                 Column(
                                                     horizontalAlignment = Alignment.Start,
@@ -775,8 +790,6 @@ fun LibraryScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp, vertical = 5.dp)
-                                            .animateItem()
-                                            .expressivePressBounce(interactionSource)
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -851,8 +864,7 @@ fun LibraryScreen(
                                                 selectedTrackIds + track.id
                                             }
                                             if (selectedTrackIds.isEmpty()) selectionMode = false
-                                        },
-                                        modifier = Modifier.animateItem()
+                                        }
                                     )
                                 }
                             }
@@ -891,8 +903,7 @@ fun LibraryScreen(
                                                 selectedTrackIds + track.id
                                             }
                                             if (selectedTrackIds.isEmpty()) selectionMode = false
-                                        },
-                                        modifier = Modifier.animateItem()
+                                        }
                                     )
                                 }
                             }
@@ -931,8 +942,7 @@ fun LibraryScreen(
                                                 selectedTrackIds + track.id
                                             }
                                             if (selectedTrackIds.isEmpty()) selectionMode = false
-                                        },
-                                        modifier = Modifier.animateItem()
+                                        }
                                     )
                                 }
                             }
@@ -1080,7 +1090,6 @@ private fun CollectionGroupRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
-            .expressivePressBounce(interactionSource)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

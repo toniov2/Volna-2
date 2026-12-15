@@ -39,7 +39,7 @@ class VolnaBackdropHostLayout @JvmOverloads constructor(
     private val contentWrapper = object : FrameLayout(context) {
         override fun dispatchDraw(canvas: Canvas) {
             super.dispatchDraw(canvas)
-            if (!isCapturingBackdrop) {
+            if (!isCapturingBackdrop && blurView.isTrackingRequired()) {
                 blurView.notifySourceDrawn()
             }
         }
@@ -295,23 +295,25 @@ class MiniPlayerBackdropBlurView @JvmOverloads constructor(
         }
     }
 
+    fun isTrackingRequired(): Boolean =
+        !overlaySuppressed && hasAnyVisibleRegion && isVisible
+
     fun notifySourceDrawn() {
+        if (!isTrackingRequired()) return
         sourceDirty = true
-        if (!overlaySuppressed && isVisible && hasAnyVisibleRegion) {
-            scheduleFrameInvalidate()
-        }
+        scheduleFrameInvalidate()
     }
 
     private fun scheduleFrameInvalidate() {
         if (pendingInvalidate || overlaySuppressed) return
         val now = SystemClock.uptimeMillis()
         val elapsed = now - lastCaptureUptimeMs
-        if (elapsed >= 24L) {
+        if (elapsed >= 64L) {
             pendingInvalidate = true
             postInvalidateOnAnimation()
         } else if (!delayedSettleScheduled) {
             delayedSettleScheduled = true
-            postDelayed(settleRunnable, (24L - elapsed).coerceAtLeast(1L))
+            postDelayed(settleRunnable, (64L - elapsed).coerceAtLeast(1L))
         }
     }
 
@@ -456,11 +458,11 @@ class MiniPlayerBackdropBlurView @JvmOverloads constructor(
             lastUnionH = height
             lastInputRadius = radiusPx
 
-            // Downscale by 0.28x for fast GPU blur fill-rate and smooth glass falloff.
-            val scale = 0.28f
+            // Downscale by 0.20x for ultra-fast GPU blur fill-rate and smooth glass falloff.
+            val scale = 0.20f
             scaledW = (width * scale).roundToInt().coerceAtLeast(2)
             scaledH = (height * scale).roundToInt().coerceAtLeast(2)
-            val scaledRadius = (radiusPx * scale).coerceIn(2f, 28f)
+            val scaledRadius = (radiusPx * scale).coerceIn(2f, 25f)
 
             renderNode.setPosition(0, 0, scaledW, scaledH)
             if (abs(lastRadius - scaledRadius) > 0.5f) {

@@ -138,7 +138,7 @@ fun OnboardingScreen(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -163,6 +163,8 @@ fun OnboardingScreen(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(10.dp))
+
                 Text(
                     text = strings.onboardingTitle,
                     style = MaterialTheme.typography.headlineMedium,
@@ -170,6 +172,8 @@ fun OnboardingScreen(
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center
                 )
+
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
                     text = strings.onboardingSubtitle,
@@ -179,14 +183,12 @@ fun OnboardingScreen(
                     modifier = Modifier.padding(horizontal = 8.dp)
                 )
 
-                // Local Music Import Card
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Local Music Import Card (Top of Pixel stack)
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = com.example.ui.components.pixelGroupShape(0, 2),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -201,7 +203,7 @@ fun OnboardingScreen(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(remember { PolygonShape(ExpressivePolygons.Squircle) })
+                                    .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primaryContainer)
                             ) {
                                 Icon(
@@ -307,14 +309,10 @@ fun OnboardingScreen(
                     }
                 }
 
-                // Spotify Optional Login + Custom Client ID Card
+                // Spotify Optional Login + Custom Client ID Card (Bottom of Pixel stack)
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = com.example.ui.components.pixelGroupShape(1, 2),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -329,7 +327,7 @@ fun OnboardingScreen(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(44.dp)
-                                    .clip(remember { PolygonShape(ExpressivePolygons.Clover4, rotationDegrees = 14f) })
+                                    .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.tertiaryContainer)
                             ) {
                                 Icon(
