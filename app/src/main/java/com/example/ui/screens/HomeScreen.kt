@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +69,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -78,8 +88,11 @@ import com.example.data.model.SpotifyAuthState
 import com.example.data.model.Track
 import com.example.player.BluetoothAudioDeviceInfo
 import com.example.ui.components.AccountAvatarButton
+import com.example.ui.components.AnimatedMorphingShapeRibbon
 import com.example.ui.components.BluetoothBatteryChip
+import com.example.ui.components.CompactPlayingBars
 import com.example.ui.components.FormatBadge
+import com.example.ui.components.LiveAnimatedWaveBadge
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.LocalHapticsEnabled
 import com.example.ui.components.SourceStatusIcon
@@ -91,6 +104,9 @@ import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
 import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun HomeScreen(
@@ -123,9 +139,11 @@ fun HomeScreen(
     onBluetoothChipClick: () -> Unit = {},
     onOpenSmartMix: (SmartMixType) -> Unit = {},
     onOpenVersionDialog: () -> Unit = {},
+    onAddToQueueNext: (Track) -> Unit = {},
     collageTemplate: String = "cosmic_swirl",
     autoSwitchCollage: Boolean = false,
-    smoothCornersEnabled: Boolean = true
+    smoothCornersEnabled: Boolean = true,
+    animationsLevel: String = "expressive"
 ) {
     val strings = rememberAppStrings()
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
@@ -240,15 +258,15 @@ fun HomeScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                        modifier = Modifier.padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Waves,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
+                        LiveAnimatedWaveBadge(
+                            isAnimated = animationsLevel != "minimal",
+                            waveColor = MaterialTheme.colorScheme.primary,
+                            secondaryWaveColor = MaterialTheme.colorScheme.tertiary,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = when {
                                 offlineOnlyMode -> strings.statusOfflineActive
@@ -344,6 +362,10 @@ fun HomeScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    AnimatedMorphingShapeRibbon(
+                        isAnimated = animationsLevel != "minimal"
+                    )
                 }
 
                 val shuffleInteraction = remember { MutableInteractionSource() }
@@ -380,6 +402,7 @@ fun HomeScreen(
                     tracks = collageTracks,
                     template = effectiveCollageTemplate,
                     smoothCorners = smoothCornersEnabled,
+                    animationsLevel = animationsLevel,
                     onTrackClick = { track ->
                         hapticTap()
                         onPlayTrack(track, collageTracks)
@@ -484,19 +507,36 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Surface(
-                                    shape = cookie8BadgeShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(44.dp)
+                                val liveEmblemRot = if (animationsLevel != "minimal" && playbackState.isPlaying) {
+                                    val inf = rememberInfiniteTransition(label = "dailyMixBadgeSpin")
+                                    val rot by inf.animateFloat(
+                                        initialValue = 0f,
+                                        targetValue = 360f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(16000, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Restart
+                                        ),
+                                        label = "dailyMixSpinDeg"
+                                    )
+                                    rot
+                                } else 0f
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.size(46.dp)
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.PlayArrow,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .graphicsLayer { rotationZ = liveEmblemRot }
+                                            .clip(cookie8BadgeShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
 
                                 Column(modifier = Modifier.weight(1f)) {
@@ -551,30 +591,37 @@ fun HomeScreen(
                                 }
 
                                 val mixShuffleInteraction = remember { MutableInteractionSource() }
-                                Surface(
-                                    onClick = {
-                                        hapticTap()
-                                        val shuffled = tracks.shuffled()
-                                        if (shuffled.isNotEmpty()) {
-                                            onPlayTrack(shuffled.first(), shuffled)
-                                        } else {
-                                            onShuffleAll()
-                                        }
-                                    },
-                                    interactionSource = mixShuffleInteraction,
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.70f),
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                Box(
+                                    contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(38.dp)
-                                        .expressivePressBounce(mixShuffleInteraction, pressedScale = 1.07f)
                                         .minimumInteractiveComponentSize()
+                                        .expressivePressBounce(mixShuffleInteraction, pressedScale = 1.07f)
+                                        .clickable(
+                                            interactionSource = mixShuffleInteraction,
+                                            indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
+                                            onClick = {
+                                                hapticTap()
+                                                val shuffled = tracks.shuffled()
+                                                if (shuffled.isNotEmpty()) {
+                                                    onPlayTrack(shuffled.first(), shuffled)
+                                                } else {
+                                                    onShuffleAll()
+                                                }
+                                            }
+                                        )
                                         .testTag("daily_mix_shuffle_button")
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surface)
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Filled.Shuffle,
                                             contentDescription = strings.dailyMixShuffleCd,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                             modifier = Modifier.size(18.dp)
                                         )
                                     }
@@ -592,14 +639,20 @@ fun HomeScreen(
                             }
                             val isCurrent = playbackState.currentTrack?.id == track.id
                             val isPlayingNow = isCurrent && playbackState.isPlaying
+                            val rowBg = if (isCurrent) {
+                                lerp(
+                                    MaterialTheme.colorScheme.surfaceContainerLow,
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    0.40f
+                                )
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(
-                                        if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
-                                        else Color.Transparent
-                                    )
+                                    .background(rowBg)
                                     .clickable {
                                         hapticTap()
                                         onPlayTrack(track, tracks)
@@ -621,13 +674,11 @@ fun HomeScreen(
                                             modifier = Modifier
                                                 .size(44.dp)
                                                 .clip(rowArtShape)
-                                                .background(Color.Black.copy(alpha = 0.48f))
+                                                .background(Color.Black.copy(alpha = 0.56f))
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.GraphicEq,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp)
+                                            CompactPlayingBars(
+                                                isPlaying = true,
+                                                color = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                     }
@@ -1168,20 +1219,23 @@ fun HomeScreen(
                     )
                 }
             }
-            items(
+            itemsIndexed(
                 items = remainingTracks,
-                key = { it.id },
-                contentType = { "track_row" }
-            ) { track ->
+                key = { _, it -> it.id },
+                contentType = { _, _ -> "track_row" }
+            ) { idx, track ->
                 val isCurrent = playbackState.currentTrack?.id == track.id
                 TrackListRow(
                     track = track,
                     isCurrent = isCurrent,
                     isPlaying = isCurrent && playbackState.isPlaying,
+                    shape = com.example.ui.components.pixelGroupShape(idx, remainingTracks.size),
                     onPlayClick = { onPlayTrack(track, tracks) },
                     onLikeClick = { onLikeTrack(track) },
                     onDownloadClick = { onDownloadTrack(track) },
-                    onOpenActions = { onOpenTrackActions(track) }
+                    onOpenActions = { onOpenTrackActions(track) },
+                    onAddToQueueNextClick = { onAddToQueueNext(track) },
+                    modifier = Modifier.animateItem()
                 )
             }
         }
@@ -1196,21 +1250,28 @@ private fun TopActionCircleButton(
     modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(40.dp)
-            .expressivePressBounce(interactionSource, pressedScale = 1.07f)
             .minimumInteractiveComponentSize()
+            .expressivePressBounce(interactionSource, pressedScale = 1.07f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
+                onClick = onClick
+            )
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -1222,6 +1283,7 @@ private fun HeroArtworkCollage(
     tracks: List<Track>,
     template: String,
     smoothCorners: Boolean,
+    animationsLevel: String = "expressive",
     onTrackClick: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1229,6 +1291,19 @@ private fun HeroArtworkCollage(
     val cardCorner = if (smoothCorners) 22.dp else 12.dp
     val softRoundedSquare = remember(cardCorner) { RoundedCornerShape(cardCorner) }
     val pillCapsuleShape = remember { RoundedCornerShape(64.dp) }
+    val floatPhase = if (animationsLevel != "minimal") {
+        val inf = rememberInfiniteTransition(label = "heroCollageFloat")
+        val p by inf.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(6200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "heroFloatPhase"
+        )
+        p
+    } else 0f
 
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
@@ -1240,6 +1315,18 @@ private fun HeroArtworkCollage(
                 .width(boxWidth)
                 .height(236.dp)
         ) {
+            fun tileFloatMod(seed: Int): Modifier = if (animationsLevel == "minimal") {
+                Modifier
+            } else {
+                Modifier.graphicsLayer {
+                    val shift = sin(floatPhase + seed * 1.15f)
+                    val sway = cos(floatPhase + seed * 0.9f)
+                    translationY = shift * 3.8f
+                    val breath = 1f + sway * 0.018f
+                    scaleX = breath
+                    scaleY = breath
+                }
+            }
             when (template) {
                 "vinyl_stack" -> {
                     tracks.getOrNull(1)?.let { t1 ->
@@ -1250,6 +1337,7 @@ private fun HeroArtworkCollage(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
                                 .offset(x = 12.dp)
+                                .then(tileFloatMod(1))
                                 .size(134.dp)
                                 .rotate(-14f)
                         )
@@ -1441,6 +1529,7 @@ private fun HeroArtworkCollage(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
                                 .padding(top = 6.dp)
+                                .then(tileFloatMod(0))
                                 .width(126.dp)
                                 .height(176.dp)
                                 .rotate(26f)
@@ -1454,6 +1543,7 @@ private fun HeroArtworkCollage(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .offset(x = 12.dp, y = 18.dp)
+                                .then(tileFloatMod(1))
                                 .size(54.dp)
                         )
                     }
@@ -1465,6 +1555,7 @@ private fun HeroArtworkCollage(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .offset(x = (-10).dp, y = 52.dp)
+                                .then(tileFloatMod(2))
                                 .size(60.dp)
                         )
                     }
@@ -1476,6 +1567,7 @@ private fun HeroArtworkCollage(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .offset(x = 16.dp, y = (-12).dp)
+                                .then(tileFloatMod(3))
                                 .size(96.dp)
                                 .rotate(-12f)
                         )
@@ -1488,6 +1580,7 @@ private fun HeroArtworkCollage(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .offset(x = (-16).dp, y = (-8).dp)
+                                .then(tileFloatMod(4))
                                 .size(90.dp)
                         )
                     }

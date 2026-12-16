@@ -33,14 +33,13 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +62,7 @@ import com.example.ui.components.PixelGroupCard
 import com.example.ui.components.PixelGroupedNavRow
 import com.example.ui.components.PixelGroupedSwitchRow
 import com.example.ui.components.PixelSectionHeader
+import com.example.ui.components.VolnaPixelDialog
 import com.example.ui.components.pixelGroupShape
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
@@ -428,44 +428,19 @@ fun AccountProfileScreen(
 
     if (showClientIdDialog) {
         var clientIdInput by remember(customSpotifyClientId) { mutableStateOf(customSpotifyClientId) }
-        AlertDialog(
+        VolnaPixelDialog(
             onDismissRequest = { showClientIdDialog = false },
-            icon = {
-                Icon(
-                    imageVector = Icons.Filled.Key,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            },
-            title = {
-                Text(
-                    text = strings.spotifyEnterClientIdTitle,
-                    style = MaterialTheme.typography.headlineSmall
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = strings.spotifyNoClientIdInfo,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = clientIdInput,
-                        onValueChange = { clientIdInput = it },
-                        label = { Text(strings.onboardingClientIdLabel) },
-                        placeholder = { Text(strings.onboardingClientIdHint) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_spotify_client_id_input")
-                    )
-                    Text(
-                        text = strings.onboardingRedirectHint,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+            title = strings.spotifyEnterClientIdTitle,
+            subtitle = strings.spotifyNoClientIdInfo,
+            badgeIcon = Icons.Filled.Key,
+            badgeColor = MaterialTheme.colorScheme.primaryContainer,
+            badgeTint = MaterialTheme.colorScheme.primary,
+            dismissButton = {
+                FilledTonalButton(
+                    onClick = { showClientIdDialog = false },
+                    shape = CircleShape
+                ) {
+                    Text(strings.cancelBtn)
                 }
             },
             confirmButton = {
@@ -475,17 +450,30 @@ fun AccountProfileScreen(
                         onSaveClientIdAndConnect(clientIdInput.trim())
                     },
                     enabled = clientIdInput.trim().isNotBlank(),
+                    shape = CircleShape,
                     modifier = Modifier.testTag("profile_spotify_save_connect_button")
                 ) {
-                    Text(strings.spotifySaveAndConnectBtn)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClientIdDialog = false }) {
-                    Text(strings.cancelBtn)
+                    Text(strings.spotifySaveAndConnectBtn, fontWeight = FontWeight.Bold)
                 }
             }
-        )
+        ) {
+            OutlinedTextField(
+                value = clientIdInput,
+                onValueChange = { clientIdInput = it },
+                label = { Text(strings.onboardingClientIdLabel) },
+                placeholder = { Text(strings.onboardingClientIdHint) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profile_spotify_client_id_input")
+            )
+            Text(
+                text = strings.onboardingRedirectHint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
     }
 }
 

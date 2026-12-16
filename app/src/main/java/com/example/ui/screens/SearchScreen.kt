@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -21,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,11 +54,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -87,7 +96,8 @@ fun SearchScreen(
     onDownloadTrack: (Track) -> Unit,
     onOpenTrackActions: (Track) -> Unit,
     modifier: Modifier = Modifier,
-    blurEnabled: Boolean = true
+    blurEnabled: Boolean = true,
+    onAddToQueueNext: (Track) -> Unit = {}
 ) {
     val strings = rememberAppStrings()
     val focusManager = LocalFocusManager.current
@@ -325,20 +335,23 @@ fun SearchScreen(
                 }
             }
         } else {
-            items(
+            itemsIndexed(
                 items = results,
-                key = { it.id },
-                contentType = { "track_row" }
-            ) { track ->
+                key = { _, it -> it.id },
+                contentType = { _, _ -> "track_row" }
+            ) { idx, track ->
                 val isCurrent = playbackState.currentTrack?.id == track.id
                 TrackListRow(
                     track = track,
                     isCurrent = isCurrent,
                     isPlaying = isCurrent && playbackState.isPlaying,
+                    shape = com.example.ui.components.pixelGroupShape(idx, results.size),
                     onPlayClick = { onPlayTrack(track, results) },
                     onLikeClick = { onLikeTrack(track) },
                     onDownloadClick = { onDownloadTrack(track) },
-                    onOpenActions = { onOpenTrackActions(track) }
+                    onOpenActions = { onOpenTrackActions(track) },
+                    onAddToQueueNextClick = { onAddToQueueNext(track) },
+                    modifier = Modifier.animateItem()
                 )
             }
         }
@@ -354,7 +367,7 @@ private fun GenreExpressiveCard(
     modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val (bg, fg, polygon) = when (accentIndex % 4) {
+    val (bg, fg, polygon) = when (accentIndex % 6) {
         0 -> Triple(
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
@@ -363,17 +376,27 @@ private fun GenreExpressiveCard(
         1 -> Triple(
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
-            ExpressivePolygons.Clover4
+            ExpressivePolygons.Clover6
         )
         2 -> Triple(
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer,
-            ExpressivePolygons.SoftBurst10
+            ExpressivePolygons.Star8
         )
-        else -> Triple(
+        3 -> Triple(
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.primary,
-            ExpressivePolygons.RoundedHexagon
+            ExpressivePolygons.Scallop10
+        )
+        4 -> Triple(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+            ExpressivePolygons.PillStar
+        )
+        else -> Triple(
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+            ExpressivePolygons.Diamond8
         )
     }
     val genreIcon = when (genreId) {
@@ -387,6 +410,16 @@ private fun GenreExpressiveCard(
     }
     val emblemShape = remember(polygon) { PolygonShape(polygon) }
     val cardShape = remember { RoundedCornerShape(22.dp) }
+    val inf = rememberInfiniteTransition(label = "genreEmblem_$genreId")
+    val slowSpin by inf.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 22000 + (accentIndex % 3) * 4000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "genreSpin_$genreId"
+    )
 
     Box(
         modifier = modifier
@@ -400,20 +433,22 @@ private fun GenreExpressiveCard(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(60.dp)
+                .size(62.dp)
                 .align(Alignment.BottomEnd)
                 .offset(x = 12.dp, y = 12.dp)
-                .rotate(14f)
-                .clip(emblemShape)
-                .background(fg.copy(alpha = 0.16f))
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { rotationZ = slowSpin }
+                    .clip(emblemShape)
+                    .background(fg.copy(alpha = 0.17f))
+            )
             Icon(
                 imageVector = genreIcon,
                 contentDescription = null,
-                tint = fg.copy(alpha = 0.85f),
-                modifier = Modifier
-                    .size(24.dp)
-                    .rotate(-14f)
+                tint = fg.copy(alpha = 0.88f),
+                modifier = Modifier.size(24.dp)
             )
         }
         Text(

@@ -564,6 +564,54 @@ interface AppStrings {
     val aboutEngineTitle: String
     val aboutChannelLabel: String
     val aboutFormatsTitle: String
+    val settingsScanDeviceBtn: String
+    val lyricsFindOnlineBtn: String
+    val lyricsSearchingOnline: String
+    val lyricsOnlineNotFound: String
+    val lyricsOnlineFound: String
+    val btSheetDeviceTitle: String
+    val btSheetCodecLabel: String
+    val btSheetBatteryTitle: String
+    val btSheetProfileCardTitle: String
+    val btSheetNoProfileHint: String
+    val btSheetOpenEqBtn: String
+    val btSheetOpenSettingsBtn: String
+    val btSheetRefreshBtn: String
+
+    // Confirmations & Bottom Toast Notifications
+    val confirmDeleteBtn: String
+    val confirmClearBtn: String
+    val confirmResetBtn: String
+    val confirmRemoveBtn: String
+    val deleteTrackConfirmTitle: String
+    val deleteTrackConfirmMsg: String
+    val deleteBatchConfirmTitle: String
+    val deleteBatchConfirmMsg: String
+    val deletePlaylistConfirmTitle: String
+    val deletePlaylistConfirmMsg: String
+    val clearQueueConfirmTitle: String
+    val clearQueueConfirmMsg: String
+    val clearCacheConfirmTitle: String
+    val clearCacheConfirmMsg: String
+    val clearHistoryConfirmTitle: String
+    val clearHistoryConfirmMsg: String
+    val resetDspConfirmTitle: String
+    val resetDspConfirmMsg: String
+    val purgeDemoConfirmTitle: String
+    val purgeDemoConfirmMsg: String
+    val removeFolderConfirmTitle: String
+    val removeFolderConfirmMsg: String
+    val deleteEqProfileConfirmTitle: String
+    val deleteEqProfileConfirmMsg: String
+    val toastEqChanged: String
+    val toastSettingUpdated: String
+    val toastThemeUpdated: String
+    val toastProfileRemoved: String
+    val toastFolderRemoved: String
+    val toastQueueCleared: String
+    val undoBtn: String
+    val swipeQueueNextLabel: String
+    val swipeFavoriteLabel: String
 
     fun wrappedMonthName(monthOneBased: Int): String = if (isEnglish) {
         when (monthOneBased) {
@@ -1123,6 +1171,53 @@ object RussianStrings : AppStrings {
     override val aboutEngineTitle: String = "Ядро воспроизведения"
     override val aboutChannelLabel: String = "Канал обновлений"
     override val aboutFormatsTitle: String = "Поддерживаемые форматы"
+    override val settingsScanDeviceBtn: String = "Найти музыку на устройстве"
+    override val lyricsFindOnlineBtn: String = "Найти текст"
+    override val lyricsSearchingOnline: String = "Ищем текст..."
+    override val lyricsOnlineNotFound: String = "Текст не найден онлайн"
+    override val lyricsOnlineFound: String = "Текст загружен онлайн"
+    override val btSheetDeviceTitle: String = "Аудиовыход и наушники"
+    override val btSheetCodecLabel: String = "Выходной тракт"
+    override val btSheetBatteryTitle: String = "Заряд батареи"
+    override val btSheetProfileCardTitle: String = "Профиль звука для устройства"
+    override val btSheetNoProfileHint: String = "Сохраните кривую эквалайзера — Волна применит её автоматически"
+    override val btSheetOpenEqBtn: String = "Эквалайзер"
+    override val btSheetOpenSettingsBtn: String = "Настройки Bluetooth"
+    override val btSheetRefreshBtn: String = "Обновить"
+
+    override val confirmDeleteBtn: String = "Удалить"
+    override val confirmClearBtn: String = "Очистить"
+    override val confirmResetBtn: String = "Сбросить"
+    override val confirmRemoveBtn: String = "Убрать"
+    override val deleteTrackConfirmTitle: String = "Удалить трек?"
+    override val deleteTrackConfirmMsg: String = "Трек исчезнет из вашей медиатеки и скачанных файлов Волны."
+    override val deleteBatchConfirmTitle: String = "Удалить выбранные треки?"
+    override val deleteBatchConfirmMsg: String = "Выбранные треки будут удалены из коллекции Волны."
+    override val deletePlaylistConfirmTitle: String = "Удалить плейлист?"
+    override val deletePlaylistConfirmMsg: String = "Плейлист будет удалён безвозвратно. Сами аудиофайлы останутся."
+    override val clearQueueConfirmTitle: String = "Очистить очередь?"
+    override val clearQueueConfirmMsg: String = "Все следующие треки в очереди будут убраны, кроме текущего."
+    override val clearCacheConfirmTitle: String = "Очистить офлайн-кэш?"
+    override val clearCacheConfirmMsg: String = "Скачанные потоки и временный кэш будут удалены с устройства."
+    override val clearHistoryConfirmTitle: String = "Очистить историю поиска?"
+    override val clearHistoryConfirmMsg: String = "Недавние поисковые запросы будут удалены без затрагивания музыки."
+    override val resetDspConfirmTitle: String = "Сбросить звук и EQ?"
+    override val resetDspConfirmMsg: String = "Полосы эквалайзера, баланс каналов, басы и громкость вернутся в стандарт."
+    override val purgeDemoConfirmTitle: String = "Удалить демо-треки?"
+    override val purgeDemoConfirmMsg: String = "Встроенные демонстрационные композиции будут полностью удалены из коллекции."
+    override val removeFolderConfirmTitle: String = "Убрать папку из автоскана?"
+    override val removeFolderConfirmMsg: String = "Волна больше не будет отслеживать новые файлы в этой папке."
+    override val deleteEqProfileConfirmTitle: String = "Удалить профиль устройства?"
+    override val deleteEqProfileConfirmMsg: String = "Сохранённая настройка эквалайзера для этого устройства будет удалена."
+    override val toastEqChanged: String = "Настройки звука обновлены"
+    override val toastSettingUpdated: String = "Параметр сохранён"
+    override val toastThemeUpdated: String = "Оформление обновлено"
+    override val toastProfileRemoved: String = "Профиль устройства удалён"
+    override val toastFolderRemoved: String = "Папка убрана из отслеживания"
+    override val toastQueueCleared: String = "Очередь очищена"
+    override val undoBtn: String = "Отменить"
+    override val swipeQueueNextLabel: String = "Следующий"
+    override val swipeFavoriteLabel: String = "Любимый"
 }
 
 object EnglishStrings : AppStrings {
@@ -1653,6 +1748,53 @@ object EnglishStrings : AppStrings {
     override val aboutEngineTitle: String = "Playback Engine"
     override val aboutChannelLabel: String = "Release Channel"
     override val aboutFormatsTitle: String = "Supported Containers"
+    override val settingsScanDeviceBtn: String = "Scan device audio"
+    override val lyricsFindOnlineBtn: String = "Find lyrics"
+    override val lyricsSearchingOnline: String = "Searching..."
+    override val lyricsOnlineNotFound: String = "Lyrics not found online"
+    override val lyricsOnlineFound: String = "Lyrics loaded online"
+    override val btSheetDeviceTitle: String = "Audio Output & Buds"
+    override val btSheetCodecLabel: String = "Output path"
+    override val btSheetBatteryTitle: String = "Battery status"
+    override val btSheetProfileCardTitle: String = "Device Sound Profile"
+    override val btSheetNoProfileHint: String = "Save an EQ curve to auto-apply whenever this device connects"
+    override val btSheetOpenEqBtn: String = "Equalizer"
+    override val btSheetOpenSettingsBtn: String = "Bluetooth Settings"
+    override val btSheetRefreshBtn: String = "Refresh"
+
+    override val confirmDeleteBtn: String = "Delete"
+    override val confirmClearBtn: String = "Clear"
+    override val confirmResetBtn: String = "Reset"
+    override val confirmRemoveBtn: String = "Remove"
+    override val deleteTrackConfirmTitle: String = "Delete this track?"
+    override val deleteTrackConfirmMsg: String = "This track will be removed from your Volna library and offline cache."
+    override val deleteBatchConfirmTitle: String = "Delete selected tracks?"
+    override val deleteBatchConfirmMsg: String = "All selected tracks will be removed from your Volna collection."
+    override val deletePlaylistConfirmTitle: String = "Delete playlist?"
+    override val deletePlaylistConfirmMsg: String = "This playlist will be permanently deleted. Your audio files stay safe."
+    override val clearQueueConfirmTitle: String = "Clear upcoming queue?"
+    override val clearQueueConfirmMsg: String = "All queued tracks after the current song will be removed."
+    override val clearCacheConfirmTitle: String = "Clear offline cache?"
+    override val clearCacheConfirmMsg: String = "Cached streams and offline copies will be removed from storage."
+    override val clearHistoryConfirmTitle: String = "Clear search history?"
+    override val clearHistoryConfirmMsg: String = "Recent search chips will be cleared without removing any tracks."
+    override val resetDspConfirmTitle: String = "Reset EQ & DSP?"
+    override val resetDspConfirmMsg: String = "Equalizer bands, L/R balance, bass boost, and loudness will return to flat."
+    override val purgeDemoConfirmTitle: String = "Delete built-in demo tracks?"
+    override val purgeDemoConfirmMsg: String = "Preloaded demonstration tracks will be removed from your library."
+    override val removeFolderConfirmTitle: String = "Stop watching folder?"
+    override val removeFolderConfirmMsg: String = "Volna will no longer auto-scan new audio files from this folder."
+    override val deleteEqProfileConfirmTitle: String = "Delete device profile?"
+    override val deleteEqProfileConfirmMsg: String = "Saved equalizer settings for this audio output will be removed."
+    override val toastEqChanged: String = "Audio & EQ updated"
+    override val toastSettingUpdated: String = "Preference saved"
+    override val toastThemeUpdated: String = "Appearance updated"
+    override val toastProfileRemoved: String = "Device profile removed"
+    override val toastFolderRemoved: String = "Folder removed from auto-scan"
+    override val toastQueueCleared: String = "Upcoming queue cleared"
+    override val undoBtn: String = "Undo"
+    override val swipeQueueNextLabel: String = "Play next"
+    override val swipeFavoriteLabel: String = "Favorite"
 }
 
 fun resolveAppStrings(languagePref: String): AppStrings {

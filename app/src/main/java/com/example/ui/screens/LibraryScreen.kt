@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,12 +61,12 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,7 +75,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,6 +108,8 @@ import com.example.ui.components.ExpressiveFilterGroup
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
+import com.example.ui.components.VolnaConfirmDialog
+import com.example.ui.components.VolnaPixelDialog
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
@@ -161,6 +163,7 @@ fun LibraryScreen(
     onBatchDeleteTracks: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
     onBatchEditTags: (List<Track>) -> Unit = {},
+    onAddToQueueNext: (Track) -> Unit = {},
     libraryGridFolders: Boolean = false,
     backGestureNavigatesFolders: Boolean = true,
     smoothCornersEnabled: Boolean = true,
@@ -191,6 +194,8 @@ fun LibraryScreen(
         }
     }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var playlistPendingDelete by remember { mutableStateOf<Playlist?>(null) }
     var inlineFilter by remember { mutableStateOf("") }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedTrackIds by remember { mutableStateOf(emptySet<String>()) }
@@ -537,11 +542,7 @@ fun LibraryScreen(
                             ) {
                                 Icon(Icons.Filled.Edit, contentDescription = strings.batchEditTagsTitle)
                             }
-                            IconButton(onClick = {
-                                onBatchDeleteTracks(chosenTracks.map { it.id })
-                                selectionMode = false
-                                selectedTrackIds = emptySet()
-                            }) {
+                            IconButton(onClick = { showBatchDeleteConfirm = true }) {
                                 Icon(Icons.Filled.DeleteOutline, contentDescription = strings.batchDelete)
                             }
                         }
@@ -589,21 +590,22 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                items(
+                                itemsIndexed(
                                     items = filteredPlaylists,
-                                    key = { it.id },
-                                    contentType = { "playlist_row" }
-                                ) { playlist ->
+                                    key = { _, it -> it.id },
+                                    contentType = { _, _ -> "playlist_row" }
+                                ) { idx, playlist ->
                                     val interactionSource = remember { MutableInteractionSource() }
                                     Surface(
                                         onClick = { onOpenPlaylist(playlist) },
                                         interactionSource = interactionSource,
-                                        shape = playlistRowShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredPlaylists.size),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         contentColor = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 5.dp)
+                                            .padding(horizontal = 16.dp, vertical = 1.5.dp)
+                                            .expressivePressBounce(interactionSource, pressedScale = 1.015f)
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -636,7 +638,7 @@ fun LibraryScreen(
                                             }
                                             if (playlist.id.startsWith("pl_user_")) {
                                                 IconButton(
-                                                    onClick = { onDeletePlaylist(playlist.id) },
+                                                    onClick = { playlistPendingDelete = playlist },
                                                     modifier = Modifier.minimumInteractiveComponentSize()
                                                 ) {
                                                     Icon(
@@ -661,17 +663,18 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                items(
+                                itemsIndexed(
                                     items = filteredAlbums,
-                                    key = { "${it.title}_${it.artist}" },
-                                    contentType = { "collection_row" }
-                                ) { album ->
+                                    key = { _, it -> "${it.title}_${it.artist}" },
+                                    contentType = { _, _ -> "collection_row" }
+                                ) { idx, album ->
                                     CollectionGroupRow(
                                         title = album.title,
                                         subtitle = "${album.artist} • ${album.tracks.size} ${strings.tracksCountSuffix}",
                                         artworkResName = album.artworkResName,
                                         artworkUrl = album.artworkUrl,
                                         fallbackIcon = Icons.Filled.Album,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredAlbums.size),
                                         onClick = { onOpenAlbum(album) }
                                     )
                                 }
@@ -687,17 +690,18 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                items(
+                                itemsIndexed(
                                     items = filteredArtists,
-                                    key = { it.name },
-                                    contentType = { "collection_row" }
-                                ) { artist ->
+                                    key = { _, it -> it.name },
+                                    contentType = { _, _ -> "collection_row" }
+                                ) { idx, artist ->
                                     CollectionGroupRow(
                                         title = artist.name,
                                         subtitle = "${artist.tracks.size} ${strings.tracksCountSuffix}",
                                         artworkResName = artist.artworkResName,
                                         artworkUrl = artist.artworkUrl,
                                         fallbackIcon = Icons.Filled.Person,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredArtists.size),
                                         onClick = { onOpenArtist(artist) }
                                     )
                                 }
@@ -775,21 +779,22 @@ fun LibraryScreen(
                                     }
                                 }
                             } else {
-                                items(
+                                itemsIndexed(
                                     items = filteredFolders,
-                                    key = { it.name },
-                                    contentType = { "folder_row" }
-                                ) { folder ->
+                                    key = { _, it -> it.name },
+                                    contentType = { _, _ -> "folder_row" }
+                                ) { idx, folder ->
                                     val interactionSource = remember { MutableInteractionSource() }
                                     Surface(
                                         onClick = { onOpenFolder(folder) },
                                         interactionSource = interactionSource,
-                                        shape = folderCardShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredFolders.size),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         contentColor = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 5.dp)
+                                            .padding(horizontal = 16.dp, vertical = 1.5.dp)
+                                            .expressivePressBounce(interactionSource, pressedScale = 1.015f)
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -840,20 +845,22 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                items(
+                                itemsIndexed(
                                     items = filteredAllTracks,
-                                    key = { it.id },
-                                    contentType = { "track_row" }
-                                ) { track ->
+                                    key = { _, it -> it.id },
+                                    contentType = { _, _ -> "track_row" }
+                                ) { idx, track ->
                                     val isCurrent = playbackState.currentTrack?.id == track.id
                                     TrackListRow(
                                         track = track,
                                         isCurrent = isCurrent,
                                         isPlaying = isCurrent && playbackState.isPlaying,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredAllTracks.size),
                                         onPlayClick = { onPlayTrack(track, filteredAllTracks) },
                                         onLikeClick = { onLikeTrack(track) },
                                         onDownloadClick = { onDownloadTrack(track) },
                                         onOpenActions = { onOpenTrackActions(track) },
+                                        onAddToQueueNextClick = { onAddToQueueNext(track) },
                                         selectionMode = selectionMode,
                                         isSelected = track.id in selectedTrackIds,
                                         onToggleSelect = {
@@ -864,7 +871,8 @@ fun LibraryScreen(
                                                 selectedTrackIds + track.id
                                             }
                                             if (selectedTrackIds.isEmpty()) selectionMode = false
-                                        }
+                                        },
+                                        modifier = Modifier.animateItem()
                                     )
                                 }
                             }
@@ -879,20 +887,22 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                items(
+                                itemsIndexed(
                                     items = filteredLikedTracks,
-                                    key = { it.id },
-                                    contentType = { "track_row" }
-                                ) { track ->
+                                    key = { _, it -> it.id },
+                                    contentType = { _, _ -> "track_row" }
+                                ) { idx, track ->
                                     val isCurrent = playbackState.currentTrack?.id == track.id
                                     TrackListRow(
                                         track = track,
                                         isCurrent = isCurrent,
                                         isPlaying = isCurrent && playbackState.isPlaying,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredLikedTracks.size),
                                         onPlayClick = { onPlayTrack(track, filteredLikedTracks) },
                                         onLikeClick = { onLikeTrack(track) },
                                         onDownloadClick = { onDownloadTrack(track) },
                                         onOpenActions = { onOpenTrackActions(track) },
+                                        onAddToQueueNextClick = { onAddToQueueNext(track) },
                                         selectionMode = selectionMode,
                                         isSelected = track.id in selectedTrackIds,
                                         onToggleSelect = {
@@ -903,7 +913,8 @@ fun LibraryScreen(
                                                 selectedTrackIds + track.id
                                             }
                                             if (selectedTrackIds.isEmpty()) selectionMode = false
-                                        }
+                                        },
+                                        modifier = Modifier.animateItem()
                                     )
                                 }
                             }
@@ -918,20 +929,22 @@ fun LibraryScreen(
                                     )
                                 }
                             } else {
-                                items(
+                                itemsIndexed(
                                     items = filteredDownloadedTracks,
-                                    key = { it.id },
-                                    contentType = { "track_row" }
-                                ) { track ->
+                                    key = { _, it -> it.id },
+                                    contentType = { _, _ -> "track_row" }
+                                ) { idx, track ->
                                     val isCurrent = playbackState.currentTrack?.id == track.id
                                     TrackListRow(
                                         track = track,
                                         isCurrent = isCurrent,
                                         isPlaying = isCurrent && playbackState.isPlaying,
+                                        shape = com.example.ui.components.pixelGroupShape(idx, filteredDownloadedTracks.size),
                                         onPlayClick = { onPlayTrack(track, filteredDownloadedTracks) },
                                         onLikeClick = { onLikeTrack(track) },
                                         onDownloadClick = { onDownloadTrack(track) },
                                         onOpenActions = { onOpenTrackActions(track) },
+                                        onAddToQueueNextClick = { onAddToQueueNext(track) },
                                         selectionMode = selectionMode,
                                         isSelected = track.id in selectedTrackIds,
                                         onToggleSelect = {
@@ -942,7 +955,8 @@ fun LibraryScreen(
                                                 selectedTrackIds + track.id
                                             }
                                             if (selectedTrackIds.isEmpty()) selectionMode = false
-                                        }
+                                        },
+                                        modifier = Modifier.animateItem()
                                     )
                                 }
                             }
@@ -989,6 +1003,39 @@ fun LibraryScreen(
                 onCreatePlaylist(name, desc)
                 showCreateDialog = false
             }
+        )
+    }
+
+    if (showBatchDeleteConfirm && selectedTrackIds.isNotEmpty()) {
+        val count = selectedTrackIds.size
+        VolnaConfirmDialog(
+            title = "${strings.deleteBatchConfirmTitle} ($count)",
+            message = strings.deleteBatchConfirmMsg,
+            confirmLabel = strings.confirmDeleteBtn,
+            cancelLabel = strings.cancelBtn,
+            isDestructive = true,
+            onConfirm = {
+                onBatchDeleteTracks(selectedTrackIds.toList())
+                showBatchDeleteConfirm = false
+                selectionMode = false
+                selectedTrackIds = emptySet()
+            },
+            onDismiss = { showBatchDeleteConfirm = false }
+        )
+    }
+
+    playlistPendingDelete?.let { pl ->
+        VolnaConfirmDialog(
+            title = strings.deletePlaylistConfirmTitle,
+            message = "${pl.name}\n\n${strings.deletePlaylistConfirmMsg}",
+            confirmLabel = strings.confirmDeleteBtn,
+            cancelLabel = strings.cancelBtn,
+            isDestructive = true,
+            onConfirm = {
+                onDeletePlaylist(pl.id)
+                playlistPendingDelete = null
+            },
+            onDismiss = { playlistPendingDelete = null }
         )
     }
 }
@@ -1078,18 +1125,20 @@ private fun CollectionGroupRow(
     artworkUrl: String?,
     fallbackIcon: ImageVector,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(20.dp)
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .padding(horizontal = 16.dp, vertical = 1.5.dp)
+            .expressivePressBounce(interactionSource, pressedScale = 1.015f)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1192,43 +1241,44 @@ private fun CreatePlaylistDialog(
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
 
-    AlertDialog(
+    VolnaPixelDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.newPlaylist, style = MaterialTheme.typography.headlineSmall) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(strings.playlistNameLabel) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text(strings.playlistDescLabel) },
-                    maxLines = 2,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+        title = strings.newPlaylist,
+        badgeIcon = Icons.AutoMirrored.Filled.PlaylistAdd,
+        badgeColor = MaterialTheme.colorScheme.primaryContainer,
+        badgeTint = MaterialTheme.colorScheme.primary,
+        dismissButton = {
+            FilledTonalButton(onClick = onDismiss, shape = CircleShape) {
+                Text(strings.cancelBtn)
             }
         },
         confirmButton = {
             Button(
                 onClick = { if (name.isNotBlank()) onCreate(name, description) },
-                enabled = name.isNotBlank()
+                enabled = name.isNotBlank(),
+                shape = CircleShape
             ) {
-                Text(strings.createBtn)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancelBtn)
+                Text(strings.createBtn, fontWeight = FontWeight.Bold)
             }
         }
-    )
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(strings.playlistNameLabel) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = description,
+            onValueChange = { description = it },
+            label = { Text(strings.playlistDescLabel) },
+            maxLines = 2,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

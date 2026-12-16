@@ -43,7 +43,6 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,7 +54,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -80,6 +78,8 @@ import com.example.ui.components.ExpressiveShapeIconButton
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
+import com.example.ui.components.VolnaConfirmDialog
+import com.example.ui.components.VolnaPixelDialog
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.components.formatDuration
 import com.example.ui.i18n.rememberAppStrings
@@ -112,6 +112,7 @@ fun PlaylistDetailScreen(
     onBatchAddToQueue: (List<Track>) -> Unit,
     modifier: Modifier = Modifier,
     onBatchEditTags: (List<Track>) -> Unit = {},
+    onAddToQueueNext: (Track) -> Unit = {},
     coverZoomOnPause: Boolean = true
 ) {
     val strings = rememberAppStrings()
@@ -132,6 +133,7 @@ fun PlaylistDetailScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showEditDialog by remember { mutableStateOf(false) }
     var showAddTracksDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
 
@@ -262,10 +264,7 @@ fun PlaylistDetailScreen(
                                 }
                                 if (playlist.id.startsWith("pl_user_")) {
                                     FilledTonalIconButton(
-                                        onClick = {
-                                            onDeletePlaylist(playlist.id)
-                                            onBack()
-                                        },
+                                        onClick = { showDeleteConfirm = true },
                                         modifier = Modifier.minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
@@ -549,15 +548,21 @@ fun PlaylistDetailScreen(
                     contentType = { _, _ -> "playlist_track_row" }
                 ) { idx, track ->
                     val isCurrent = playbackState.currentTrack?.id == track.id
-                    Column(modifier = Modifier.widthIn(max = 640.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 640.dp)
+                            .animateItem()
+                    ) {
                         TrackListRow(
                             track = track,
                             isCurrent = isCurrent,
                             isPlaying = isCurrent && playbackState.isPlaying,
+                            shape = com.example.ui.components.pixelGroupShape(idx, filteredTracks.size),
                             onPlayClick = { onPlayTrack(track, filteredTracks) },
                             onLikeClick = { onLikeTrack(track) },
                             onDownloadClick = { onDownloadTrack(track) },
                             onOpenActions = { onOpenTrackActions(track) },
+                            onAddToQueueNextClick = { onAddToQueueNext(track) },
                             extraMenuActionLabel = if (isEditable) strings.removeFromPlaylistMenu else null,
                             onExtraMenuAction = { onRemoveTrackFromPlaylist(playlist.id, track.id) },
                             selectionMode = selectionMode,
@@ -578,31 +583,36 @@ fun PlaylistDetailScreen(
         }
     }
 
+    if (showDeleteConfirm) {
+        VolnaConfirmDialog(
+            title = strings.deletePlaylistConfirmTitle,
+            message = "${playlist.name}\n\n${strings.deletePlaylistConfirmMsg}",
+            confirmLabel = strings.confirmDeleteBtn,
+            cancelLabel = strings.cancelBtn,
+            isDestructive = true,
+            onConfirm = {
+                showDeleteConfirm = false
+                onDeletePlaylist(playlist.id)
+                onBack()
+            },
+            onDismiss = { showDeleteConfirm = false }
+        )
+    }
+
     if (showEditDialog) {
         var editName by remember { mutableStateOf(playlist.name) }
         var editDesc by remember { mutableStateOf(playlist.description) }
-        AlertDialog(
+        VolnaPixelDialog(
             onDismissRequest = { showEditDialog = false },
-            title = { Text(strings.playlistEditTitle, style = MaterialTheme.typography.headlineSmall) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = editName,
-                        onValueChange = { editName = it },
-                        label = { Text(strings.playlistNameLabel) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = editDesc,
-                        onValueChange = { editDesc = it },
-                        label = { Text(strings.playlistDescLabel) },
-                        maxLines = 3,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
+            title = strings.playlistEditTitle,
+            badgeIcon = Icons.Filled.Edit,
+            badgeColor = MaterialTheme.colorScheme.primaryContainer,
+            badgeTint = MaterialTheme.colorScheme.primary,
+            dismissButton = {
+                FilledTonalButton(
+                    onClick = { showEditDialog = false },
+                    shape = CircleShape
+                ) { Text(strings.cancelBtn) }
             },
             confirmButton = {
                 Button(
@@ -610,13 +620,28 @@ fun PlaylistDetailScreen(
                         onUpdatePlaylistDetails(playlist.id, editName, editDesc)
                         showEditDialog = false
                     },
-                    enabled = editName.isNotBlank()
-                ) { Text(strings.lyricsSaveBtn) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEditDialog = false }) { Text(strings.cancelBtn) }
+                    enabled = editName.isNotBlank(),
+                    shape = CircleShape
+                ) { Text(strings.lyricsSaveBtn, fontWeight = FontWeight.Bold) }
             }
-        )
+        ) {
+            OutlinedTextField(
+                value = editName,
+                onValueChange = { editName = it },
+                label = { Text(strings.playlistNameLabel) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = editDesc,
+                onValueChange = { editDesc = it },
+                label = { Text(strings.playlistDescLabel) },
+                maxLines = 3,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     if (showAddTracksDialog) {

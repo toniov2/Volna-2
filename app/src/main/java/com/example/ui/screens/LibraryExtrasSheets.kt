@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,12 +43,12 @@ import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Circle
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -61,7 +62,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.example.ui.components.VolnaPixelDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -106,7 +107,8 @@ fun CollectionTracksScreen(
     onLikeTrack: (Track) -> Unit,
     onDownloadTrack: (Track) -> Unit,
     onOpenTrackActions: (Track) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onAddToQueueNext: (Track) -> Unit = {}
 ) {
     val strings = rememberAppStrings()
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
@@ -200,17 +202,23 @@ fun CollectionTracksScreen(
             }
         }
 
-        items(tracks, key = { it.id }, contentType = { "track_row" }) { track ->
+        itemsIndexed(tracks, key = { _, it -> it.id }, contentType = { _, _ -> "track_row" }) { idx, track ->
             val isCurrent = playbackState.currentTrack?.id == track.id
-            Box(modifier = Modifier.widthIn(max = 640.dp)) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .animateItem()
+            ) {
                 TrackListRow(
                     track = track,
                     isCurrent = isCurrent,
                     isPlaying = isCurrent && playbackState.isPlaying,
+                    shape = com.example.ui.components.pixelGroupShape(idx, tracks.size),
                     onPlayClick = { onPlayTrack(track, tracks) },
                     onLikeClick = { onLikeTrack(track) },
                     onDownloadClick = { onDownloadTrack(track) },
-                    onOpenActions = { onOpenTrackActions(track) }
+                    onOpenActions = { onOpenTrackActions(track) },
+                    onAddToQueueNextClick = { onAddToQueueNext(track) }
                 )
             }
         }
@@ -483,84 +491,90 @@ fun TrackEditorDialog(
         }
     }
 
-    AlertDialog(
+    VolnaPixelDialog(
         onDismissRequest = onDismiss,
-        title = { Text(strings.editTrackTitle, style = MaterialTheme.typography.headlineSmall) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TrackArtwork(
-                        artworkResName = track.artworkResName,
-                        artworkUrl = artworkUrl,
-                        contentDescription = title,
-                        shape = RoundedCornerShape(16.dp),
-                        maxDecodeSizePx = 180,
-                        modifier = Modifier.size(72.dp)
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.editTrackPickCoverBtn, maxLines = 2)
-                    }
-                }
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text(strings.editTrackTitleLabel) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = artist,
-                    onValueChange = { artist = it },
-                    label = { Text(strings.editTrackArtistLabel) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = album,
-                    onValueChange = { album = it },
-                    label = { Text(strings.editTrackAlbumLabel) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = genre,
-                    onValueChange = { genre = it },
-                    label = { Text(strings.editTrackGenreLabel) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+        title = strings.editTrackTitle,
+        badgeIcon = Icons.Filled.Edit,
+        badgeColor = MaterialTheme.colorScheme.primaryContainer,
+        badgeTint = MaterialTheme.colorScheme.primary,
+        dismissButton = {
+            FilledTonalButton(onClick = onDismiss, shape = CircleShape) {
+                Text(strings.cancelBtn)
             }
         },
         confirmButton = {
             Button(
                 onClick = { onSave(title, artist, album, genre, artworkUrl) },
-                enabled = title.isNotBlank()
+                enabled = title.isNotBlank(),
+                shape = CircleShape
             ) {
-                Text(strings.lyricsSaveBtn)
+                Text(strings.lyricsSaveBtn, fontWeight = FontWeight.Bold)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(strings.cancelBtn) }
         }
-    )
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState())
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TrackArtwork(
+                    artworkResName = track.artworkResName,
+                    artworkUrl = artworkUrl,
+                    contentDescription = title,
+                    shape = RoundedCornerShape(16.dp),
+                    maxDecodeSizePx = 180,
+                    modifier = Modifier.size(72.dp)
+                )
+                OutlinedButton(
+                    onClick = {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.editTrackPickCoverBtn, maxLines = 2)
+                }
+            }
+
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text(strings.editTrackTitleLabel) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = artist,
+                onValueChange = { artist = it },
+                label = { Text(strings.editTrackArtistLabel) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = album,
+                onValueChange = { album = it },
+                label = { Text(strings.editTrackAlbumLabel) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = genre,
+                onValueChange = { genre = it },
+                label = { Text(strings.editTrackGenreLabel) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 @Composable
@@ -591,78 +605,20 @@ fun BatchTrackEditorDialog(
         }
     }
 
-    AlertDialog(
+    val hasChanges = artist.isNotBlank() || album.isNotBlank() || genre.isNotBlank() || artworkUrl != null
+    VolnaPixelDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text("${strings.batchEditTagsTitle} (${tracks.size})", style = MaterialTheme.typography.headlineSmall)
-                Text(
-                    text = strings.batchEditTagsSub,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    TrackArtwork(
-                        artworkResName = previewTrack?.artworkResName,
-                        artworkUrl = artworkUrl ?: previewTrack?.artworkUrl,
-                        contentDescription = strings.batchEditTagsTitle,
-                        shape = RoundedCornerShape(16.dp),
-                        maxDecodeSizePx = 180,
-                        modifier = Modifier.size(64.dp)
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.editTrackPickCoverBtn, maxLines = 2)
-                    }
-                }
-
-                OutlinedTextField(
-                    value = artist,
-                    onValueChange = { artist = it },
-                    label = { Text(strings.editTrackArtistLabel) },
-                    placeholder = { Text(strings.batchEditKeepHint) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = album,
-                    onValueChange = { album = it },
-                    label = { Text(strings.editTrackAlbumLabel) },
-                    placeholder = { Text(strings.batchEditKeepHint) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = genre,
-                    onValueChange = { genre = it },
-                    label = { Text(strings.editTrackGenreLabel) },
-                    placeholder = { Text(strings.batchEditKeepHint) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+        title = "${strings.batchEditTagsTitle} (${tracks.size})",
+        subtitle = strings.batchEditTagsSub,
+        badgeIcon = Icons.Filled.Edit,
+        badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+        badgeTint = MaterialTheme.colorScheme.onSecondaryContainer,
+        dismissButton = {
+            FilledTonalButton(onClick = onDismiss, shape = CircleShape) {
+                Text(strings.cancelBtn)
             }
         },
         confirmButton = {
-            val hasChanges = artist.isNotBlank() || album.isNotBlank() || genre.isNotBlank() || artworkUrl != null
             Button(
                 onClick = {
                     onSave(
@@ -672,15 +628,71 @@ fun BatchTrackEditorDialog(
                         artworkUrl
                     )
                 },
-                enabled = hasChanges
+                enabled = hasChanges,
+                shape = CircleShape
             ) {
-                Text(strings.batchEditApplyBtn)
+                Text(strings.batchEditApplyBtn, fontWeight = FontWeight.Bold)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(strings.cancelBtn) }
         }
-    )
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.verticalScroll(rememberScrollState())
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                TrackArtwork(
+                    artworkResName = previewTrack?.artworkResName,
+                    artworkUrl = artworkUrl ?: previewTrack?.artworkUrl,
+                    contentDescription = strings.batchEditTagsTitle,
+                    shape = RoundedCornerShape(16.dp),
+                    maxDecodeSizePx = 180,
+                    modifier = Modifier.size(64.dp)
+                )
+                OutlinedButton(
+                    onClick = {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(strings.editTrackPickCoverBtn, maxLines = 2)
+                }
+            }
+
+            OutlinedTextField(
+                value = artist,
+                onValueChange = { artist = it },
+                label = { Text(strings.editTrackArtistLabel) },
+                placeholder = { Text(strings.batchEditKeepHint) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = album,
+                onValueChange = { album = it },
+                label = { Text(strings.editTrackAlbumLabel) },
+                placeholder = { Text(strings.batchEditKeepHint) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = genre,
+                onValueChange = { genre = it },
+                label = { Text(strings.editTrackGenreLabel) },
+                placeholder = { Text(strings.batchEditKeepHint) },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

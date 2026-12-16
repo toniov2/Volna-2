@@ -5,9 +5,13 @@ import androidx.media3.common.audio.AudioProcessor
 import com.example.data.model.DownloadStatus
 import com.example.data.model.Track
 import com.example.data.model.TrackSource
+import com.example.data.remote.LrclibEntry
+import com.example.data.remote.LrclibParser
 import com.example.player.VolnaStereoDspProcessor
+import com.example.ui.matchesTrackQuery
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -136,5 +140,48 @@ class VolnaDspAndFeaturesTest {
             downloadStatus = DownloadStatus.NOT_DOWNLOADED
         )
         assertFalse(uncachedSpotify.isPlayableOffline)
+    }
+
+    @Test
+    fun searchQuery_matchesCyrillicYoFoldingAndMultiTokens() {
+        val track = Track(
+            id = "t_ru",
+            title = "Тёплый рассвет",
+            artist = "Северный Сигнал",
+            album = "Горизонт",
+            genreTag = "Эмбиент",
+            durationMs = 210_000L,
+            sourceType = TrackSource.LOCAL_FILE
+        )
+        assertTrue(matchesTrackQuery(track, "теплый"))
+        assertTrue(matchesTrackQuery(track, "ТЁПЛЫЙ сигнал"))
+        assertTrue(matchesTrackQuery(track, "эмбиент рассвет"))
+        assertFalse(matchesTrackQuery(track, "металл"))
+    }
+
+    @Test
+    fun lrclibParser_cleansTitlesFiltersPlaceholdersAndPicksSyncedDurationMatch() {
+        assertEquals(
+            "Solar Drift",
+            LrclibParser.cleanTrackTitle("  Solar Drift [Official Video] (HD).flac ")
+        )
+        assertFalse(LrclibParser.isMeaningfulArtist("Лазурный Горизонт"))
+        assertFalse(LrclibParser.isMeaningfulArtist("Неизвестный артист"))
+        assertTrue(LrclibParser.isMeaningfulArtist("Кибер Океан"))
+
+        val jsonPayload = """
+            [
+              {"id":1,"trackName":"Wave","duration":200.0,"instrumental":true,"syncedLyrics":"[00:01.00] Skip"},
+              {"id":2,"trackName":"Wave","duration":180.0,"instrumental":false,"plainLyrics":"Plain text"},
+              {"id":3,"trackName":"Wave","duration":182.0,"instrumental":false,"syncedLyrics":"[00:05.00] Synced close"},
+              {"id":4,"trackName":"Wave","duration":260.0,"instrumental":false,"syncedLyrics":"[00:05.00] Synced far"}
+            ]
+        """.trimIndent()
+        val parsed = LrclibParser.parseList(jsonPayload)
+        assertEquals(4, parsed.size)
+
+        val picked = LrclibParser.pickBestCandidate(parsed, expectedDurationSec = 181)
+        assertEquals("[00:05.00] Synced close", picked)
+        assertNull(LrclibParser.extractBestText(LrclibEntry(id = 9, instrumental = true, syncedLyrics = "[00:01.00] x")))
     }
 }

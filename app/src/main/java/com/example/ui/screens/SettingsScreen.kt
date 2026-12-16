@@ -102,6 +102,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RoundedCorner
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -177,6 +178,7 @@ import com.example.ui.components.ExpressiveShapeIconButton
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.LocalHapticsEnabled
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.VolnaConfirmDialog
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
@@ -187,6 +189,7 @@ import kotlin.math.roundToInt
 data class MusicSettingsActions(
     val onToggleAutoScan: (Boolean) -> Unit,
     val onAddWatchedFolder: () -> Unit,
+    val onScanDeviceAudio: () -> Unit,
     val onRescanFolders: () -> Unit,
     val onRescanAllLrc: () -> Unit,
     val onRebuildDb: () -> Unit,
@@ -709,6 +712,14 @@ private fun SettingsCategoryListRow(
     }
 }
 
+private sealed interface SettingsPendingConfirm {
+    data class RemoveFolder(val uri: String, val displayName: String) : SettingsPendingConfirm
+    data object PurgeDemoTracks : SettingsPendingConfirm
+    data object ResetDsp : SettingsPendingConfirm
+    data object ClearCache : SettingsPendingConfirm
+    data object ClearHistory : SettingsPendingConfirm
+}
+
 @Composable
 private fun SettingsDetailPane(
     category: SettingsCategory,
@@ -723,6 +734,8 @@ private fun SettingsDetailPane(
     strings: AppStrings,
     bottomPadding: androidx.compose.ui.unit.Dp
 ) {
+    var pendingConfirm by remember { mutableStateOf<SettingsPendingConfirm?>(null) }
+
     LazyColumn(
         verticalArrangement = Arrangement.spacedBy(3.dp),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
@@ -763,7 +776,11 @@ private fun SettingsDetailPane(
                 settings = settings,
                 isScanningFolders = isScanningFolders,
                 actions = actions.music,
-                strings = strings
+                strings = strings,
+                onRequestRemoveFolder = { uri, label ->
+                    pendingConfirm = SettingsPendingConfirm.RemoveFolder(uri, label)
+                },
+                onRequestPurgeDemo = { pendingConfirm = SettingsPendingConfirm.PurgeDemoTracks }
             )
             SettingsCategory.APPEARANCE -> appearanceSettingsItems(
                 settings = settings,
@@ -787,13 +804,15 @@ private fun SettingsDetailPane(
             )
             SettingsCategory.EQUALIZER -> equalizerSettingsItems(
                 onOpenEqualizerSheet = actions.system.onOpenEqualizerSheet,
-                onResetDsp = actions.system.onResetDsp,
+                onRequestResetDsp = { pendingConfirm = SettingsPendingConfirm.ResetDsp },
                 strings = strings
             )
             SettingsCategory.STORAGE -> storageSettingsItems(
                 storageMb = storageMb,
                 actions = actions.system,
-                strings = strings
+                strings = strings,
+                onRequestClearCache = { pendingConfirm = SettingsPendingConfirm.ClearCache },
+                onRequestClearHistory = { pendingConfirm = SettingsPendingConfirm.ClearHistory }
             )
             SettingsCategory.ACCOUNTS -> accountsSettingsItems(
                 settings = settings,
@@ -805,13 +824,90 @@ private fun SettingsDetailPane(
             SettingsCategory.ABOUT -> aboutSettingsItems(strings = strings)
         }
     }
+
+    when (val confirm = pendingConfirm) {
+        is SettingsPendingConfirm.RemoveFolder -> {
+            VolnaConfirmDialog(
+                title = strings.removeFolderConfirmTitle,
+                message = "${confirm.displayName}\n\n${strings.removeFolderConfirmMsg}",
+                confirmLabel = strings.confirmRemoveBtn,
+                cancelLabel = strings.cancelBtn,
+                isDestructive = true,
+                onConfirm = {
+                    actions.music.onRemoveWatchedFolder(confirm.uri)
+                    pendingConfirm = null
+                },
+                onDismiss = { pendingConfirm = null }
+            )
+        }
+        SettingsPendingConfirm.PurgeDemoTracks -> {
+            VolnaConfirmDialog(
+                title = strings.purgeDemoConfirmTitle,
+                message = strings.purgeDemoConfirmMsg,
+                confirmLabel = strings.confirmDeleteBtn,
+                cancelLabel = strings.cancelBtn,
+                isDestructive = true,
+                onConfirm = {
+                    actions.music.onPurgeBundledDemoTracks()
+                    pendingConfirm = null
+                },
+                onDismiss = { pendingConfirm = null }
+            )
+        }
+        SettingsPendingConfirm.ResetDsp -> {
+            VolnaConfirmDialog(
+                title = strings.resetDspConfirmTitle,
+                message = strings.resetDspConfirmMsg,
+                confirmLabel = strings.confirmResetBtn,
+                cancelLabel = strings.cancelBtn,
+                isDestructive = false,
+                icon = Icons.Filled.Refresh,
+                onConfirm = {
+                    actions.system.onResetDsp()
+                    pendingConfirm = null
+                },
+                onDismiss = { pendingConfirm = null }
+            )
+        }
+        SettingsPendingConfirm.ClearCache -> {
+            VolnaConfirmDialog(
+                title = strings.clearCacheConfirmTitle,
+                message = strings.clearCacheConfirmMsg,
+                confirmLabel = strings.confirmClearBtn,
+                cancelLabel = strings.cancelBtn,
+                isDestructive = true,
+                onConfirm = {
+                    actions.system.onClearCache()
+                    pendingConfirm = null
+                },
+                onDismiss = { pendingConfirm = null }
+            )
+        }
+        SettingsPendingConfirm.ClearHistory -> {
+            VolnaConfirmDialog(
+                title = strings.clearHistoryConfirmTitle,
+                message = strings.clearHistoryConfirmMsg,
+                confirmLabel = strings.confirmClearBtn,
+                cancelLabel = strings.cancelBtn,
+                isDestructive = true,
+                onConfirm = {
+                    actions.system.onClearSearchHistory()
+                    pendingConfirm = null
+                },
+                onDismiss = { pendingConfirm = null }
+            )
+        }
+        null -> Unit
+    }
 }
 
 private fun LazyListScope.musicSettingsItems(
     settings: VolnaSettingsState,
     isScanningFolders: Boolean,
     actions: MusicSettingsActions,
-    strings: AppStrings
+    strings: AppStrings,
+    onRequestRemoveFolder: (String, String) -> Unit,
+    onRequestPurgeDemo: () -> Unit
 ) {
     val secUnit = if (strings.isEnglish) "s" else "с"
     val durationOptions = listOf(5 to "5 $secUnit", 15 to "15 $secUnit", 30 to "30 $secUnit", 60 to "60 $secUnit")
@@ -863,7 +959,7 @@ private fun LazyListScope.musicSettingsItems(
                             Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(displayPath, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { actions.onRemoveWatchedFolder(folderUri) }) {
+                            IconButton(onClick = { onRequestRemoveFolder(folderUri, displayPath) }) {
                                 Icon(Icons.Filled.Close, contentDescription = strings.deleteTrackMenu, modifier = Modifier.size(18.dp))
                             }
                         }
@@ -910,6 +1006,20 @@ private fun LazyListScope.musicSettingsItems(
                 ) {
                     Text(strings.settingsRebuildDbBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
+            }
+
+            Button(
+                onClick = actions.onScanDeviceAudio,
+                enabled = !isScanningFolders,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ),
+                modifier = Modifier.fillMaxWidth().testTag("settings_scan_device_button")
+            ) {
+                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(strings.settingsScanDeviceBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -995,7 +1105,7 @@ private fun LazyListScope.musicSettingsItems(
     item(key = "purge_demo") {
         PixelGroupCard(shape = pixelGroupShape(purgeIdx, filterItemsCount)) {
             OutlinedButton(
-                onClick = actions.onPurgeBundledDemoTracks,
+                onClick = onRequestPurgeDemo,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.fillMaxWidth().testTag("settings_purge_demo_button")
             ) {
@@ -2494,7 +2604,7 @@ private fun CapabilitiesHeroCard(
 
 private fun LazyListScope.equalizerSettingsItems(
     onOpenEqualizerSheet: () -> Unit,
-    onResetDsp: () -> Unit,
+    onRequestResetDsp: () -> Unit,
     strings: AppStrings
 ) {
     item(key = "sec_eq") { PixelSectionHeader(strings.settingsEqualizerTitle) }
@@ -2515,7 +2625,7 @@ private fun LazyListScope.equalizerSettingsItems(
         PixelGroupCard(shape = pixelGroupShape(1, 2)) {
             Text(strings.settingsResetDspSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(
-                onClick = onResetDsp,
+                onClick = onRequestResetDsp,
                 modifier = Modifier.fillMaxWidth().testTag("settings_reset_dsp_button")
             ) {
                 Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2529,7 +2639,9 @@ private fun LazyListScope.equalizerSettingsItems(
 private fun LazyListScope.storageSettingsItems(
     storageMb: String,
     actions: SystemSettingsActions,
-    strings: AppStrings
+    strings: AppStrings,
+    onRequestClearCache: () -> Unit,
+    onRequestClearHistory: () -> Unit
 ) {
     item(key = "storage_hero") {
         Surface(
@@ -2586,7 +2698,7 @@ private fun LazyListScope.storageSettingsItems(
                             )
                         }
                     }
-                    FilledTonalButton(onClick = actions.onClearCache) {
+                    FilledTonalButton(onClick = onRequestClearCache) {
                         Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(strings.clearCacheBtn)
@@ -2606,7 +2718,7 @@ private fun LazyListScope.storageSettingsItems(
         PixelGroupCard(shape = pixelGroupShape(0, 2)) {
             SettingsOptionTitleRow(icon = Icons.Filled.History, title = strings.settingsClearHistoryTitle, subtitle = strings.settingsClearHistorySub)
             OutlinedButton(
-                onClick = actions.onClearSearchHistory,
+                onClick = onRequestClearHistory,
                 modifier = Modifier.fillMaxWidth().testTag("settings_clear_history_button")
             ) {
                 Text(strings.settingsClearHistoryBtn)

@@ -137,22 +137,13 @@ fun FloatingPixelNavPill(
 
     val pillHeight = if (compact) 44.dp else 50.dp
 
-    val pillAlpha = if (hasLiveBackdropBlur) {
-        (0.84f + (glassOpacity - 0.45f) * 0.24f).coerceIn(0.84f, 0.96f)
-    } else {
-        0.98f
-    }
-    val pillBorder = if (hasLiveBackdropBlur) {
-        Color.White.copy(alpha = 0.24f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-    }
+    val pillBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
 
     Surface(
         shape = pillShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = pillAlpha),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = if (hasLiveBackdropBlur) 0.dp else 5.dp,
+        shadowElevation = 6.dp,
         border = BorderStroke(
             width = 0.8.dp,
             color = pillBorder

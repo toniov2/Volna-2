@@ -55,18 +55,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Waves
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -131,13 +126,19 @@ import com.example.player.BluetoothAudioDeviceInfo
 import com.example.ui.VolnaViewModel
 import com.example.ui.components.AnimatedBottomNavIcon
 import com.example.ui.components.FloatingPixelNavPill
+import com.example.ui.components.LiveAnimatedWaveBadge
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.LocalHapticsEnabled
 import com.example.ui.components.NavTabItem
 import com.example.ui.components.NavTabKind
+import com.example.ui.components.PixelGroupedInfoRow
 import com.example.ui.components.TabPerspectiveTurnContainer
 import com.example.ui.components.TrackActionSheet
 import com.example.ui.components.VolnaBackdropHostLayout
+import com.example.ui.components.VolnaBottomToastHost
+import com.example.ui.components.VolnaPixelDialog
+import com.example.ui.components.VolnaToastEvent
+import com.example.ui.components.pixelGroupShape
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.i18n.rememberAppStrings
@@ -173,6 +174,7 @@ import com.example.ui.screens.WrappedStoryDialog
 import com.example.ui.theme.VolnaTheme
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -356,12 +358,14 @@ private class VolnaUiBridge(
     var playerOpenWithLyrics by mutableStateOf(false)
     var showQueueSheet by mutableStateOf(false)
     var showEqualizerSheet by mutableStateOf(false)
+    var showBluetoothSheet by mutableStateOf(false)
     var showSleepTimerSheet by mutableStateOf(false)
     var showBookmarksSheet by mutableStateOf(false)
     var showWrappedSheet by mutableStateOf(false)
     var showVersionDialog by mutableStateOf(false)
     var showOnboarding by mutableStateOf(false)
     var onboardingChecked by mutableStateOf(false)
+    var deviceAutoScanChecked by mutableStateOf(false)
     var activeTrackActionSheet by mutableStateOf<Track?>(null)
     var tracksForPlaylistAdd by mutableStateOf<List<Track>>(emptyList())
     var tracksForBatchEditor by mutableStateOf<List<Track>>(emptyList())
@@ -405,7 +409,7 @@ private fun VolnaAppRoot(
     val haptics = LocalHapticFeedback.current
     val strings = rememberAppStrings()
     val navController = rememberNavController()
-    val snackbarHostState = remember { SnackbarHostState() }
+    var activeToast by remember { mutableStateOf<VolnaToastEvent?>(null) }
     val bridge = remember {
         VolnaUiBridge(settingsState, strings).apply {
             activeTabIndex = when (settingsState.defaultStartTab) {
@@ -436,6 +440,7 @@ private fun VolnaAppRoot(
     val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val isSearchingSpotify by viewModel.isSearchingSpotify.collectAsStateWithLifecycle()
     val isSyncingSpotify by viewModel.isSyncingSpotify.collectAsStateWithLifecycle()
+    val isSearchingLyrics by viewModel.isSearchingLyrics.collectAsStateWithLifecycle()
     val isScanningFolders by viewModel.isScanningFolders.collectAsStateWithLifecycle()
     val offlineStorageBytes by viewModel.offlineStorageBytes.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
@@ -495,9 +500,25 @@ private fun VolnaAppRoot(
         }
     }
 
+    val audioReadPermission = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    val audioPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.scanDeviceAudioLibrary(showMessageIfZero = false)
+        }
+    }
 
     val bluetoothPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -518,6 +539,23 @@ private fun VolnaAppRoot(
         }
     }
 
+    LaunchedEffect(hasLoadedSettings, settingsState.hasCompletedOnboarding, bridge.showOnboarding) {
+        if (hasLoadedSettings && settingsState.hasCompletedOnboarding && !bridge.showOnboarding && !bridge.deviceAutoScanChecked) {
+            bridge.deviceAutoScanChecked = true
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                audioReadPermission
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                if (settingsState.autoScanEnabled) {
+                    viewModel.scanDeviceAudioLibrary(showMessageIfZero = false)
+                }
+            } else {
+                audioPermLauncher.launch(audioReadPermission)
+            }
+        }
+    }
+
     fun handleBluetoothChipClick() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val granted = ContextCompat.checkSelfPermission(
@@ -530,7 +568,7 @@ private fun VolnaAppRoot(
             }
         }
         viewModel.refreshBluetoothState()
-        bridge.showEqualizerSheet = true
+        bridge.showBluetoothSheet = true
     }
 
     val audioPickerLauncher = rememberLauncherForActivityResult(
@@ -578,8 +616,16 @@ private fun VolnaAppRoot(
     }
 
     LaunchedEffect(Unit) {
-        viewModel.snackbarMessages.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
+        viewModel.toastEvents.collect { event ->
+            activeToast = event
+        }
+    }
+
+    LaunchedEffect(activeToast?.id) {
+        val current = activeToast ?: return@LaunchedEffect
+        delay(if (current.actionLabel != null) 4500L else 3200L)
+        if (activeToast?.id == current.id) {
+            activeToast = null
         }
     }
 
@@ -724,6 +770,7 @@ private fun VolnaAppRoot(
             onToggleAbLoop = viewModel::toggleAbLoopPoint,
             onClearAbLoop = viewModel::clearAbLoop,
             onSaveLyrics = viewModel::updateTrackLyrics,
+            onFindLyricsOnline = viewModel::fetchOnlineLyrics,
             onOpenQueue = { bridge.showQueueSheet = true },
             onOpenEqualizer = { bridge.showEqualizerSheet = true },
             onOpenSleepTimer = { bridge.showSleepTimerSheet = true },
@@ -736,6 +783,17 @@ private fun VolnaAppRoot(
             music = MusicSettingsActions(
                 onToggleAutoScan = viewModel::setAutoScanEnabled,
                 onAddWatchedFolder = { folderPickerLauncher.launch(null) },
+                onScanDeviceAudio = {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        audioReadPermission
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (granted) {
+                        viewModel.scanDeviceAudioLibrary(showMessageIfZero = true)
+                    } else {
+                        audioPermLauncher.launch(audioReadPermission)
+                    }
+                },
                 onRescanFolders = { viewModel.rescanWatchedFolders(showMessageIfZero = true) },
                 onRescanAllLrc = viewModel::rescanAllLrcAndMetadata,
                 onRebuildDb = viewModel::rebuildDatabaseIndex,
@@ -942,24 +1000,24 @@ private fun VolnaAppRoot(
 
         var backdropHost by remember { mutableStateOf<VolnaBackdropHostLayout?>(null) }
 
-        LaunchedEffect(
-            backdropHost,
-            hasMiniPlayer,
-            hasLiveBackdropBlur,
-            settingsState.blurRadiusDp,
-            bridge.miniLeft,
-            bridge.miniTop,
-            bridge.miniRight,
-            bridge.miniBottom
-        ) {
+        LaunchedEffect(backdropHost) {
             backdropHost?.updateMiniPlayerBlurSpec(
-                enabled = hasMiniPlayer && hasLiveBackdropBlur,
-                radiusPx = with(density) { settingsState.blurRadiusDp.coerceIn(10f, 30f).dp.toPx() },
-                cornerRadiusPx = with(density) { 22.dp.toPx() },
-                windowLeft = bridge.miniLeft,
-                windowTop = bridge.miniTop,
-                windowRight = bridge.miniRight,
-                windowBottom = bridge.miniBottom
+                enabled = false,
+                radiusPx = 0f,
+                cornerRadiusPx = 0f,
+                windowLeft = 0f,
+                windowTop = 0f,
+                windowRight = 0f,
+                windowBottom = 0f
+            )
+            backdropHost?.updateNavBarBlurSpec(
+                enabled = false,
+                radiusPx = 0f,
+                cornerRadiusPx = 0f,
+                windowLeft = 0f,
+                windowTop = 0f,
+                windowRight = 0f,
+                windowBottom = 0f
             )
         }
 
@@ -967,6 +1025,7 @@ private fun VolnaAppRoot(
             bridge.showWrappedSheet ||
             bridge.showQueueSheet ||
             bridge.showEqualizerSheet ||
+            bridge.showBluetoothSheet ||
             bridge.showSleepTimerSheet ||
             bridge.showBookmarksSheet ||
             bridge.showVersionDialog ||
@@ -994,29 +1053,6 @@ private fun VolnaAppRoot(
                 fraction = if (bridge.isPlayerExpanded) 0f else overlayBlurFraction,
                 maxRadiusDp = settingsState.blurRadiusDp.coerceIn(10f, 26f),
                 isOpaqueFullOverlay = bridge.isPlayerExpanded
-            )
-        }
-
-        LaunchedEffect(
-            backdropHost,
-            hasBottomNav,
-            hasLiveBackdropBlur,
-            settingsState.blurRadiusDp,
-            settingsState.navBarCornerRadiusDp,
-            settingsState.navBarStyle,
-            bridge.navLeft,
-            bridge.navTop,
-            bridge.navRight,
-            bridge.navBottom
-        ) {
-            backdropHost?.updateNavBarBlurSpec(
-                enabled = hasBottomNav && hasLiveBackdropBlur,
-                radiusPx = with(density) { settingsState.blurRadiusDp.coerceIn(10f, 30f).dp.toPx() },
-                cornerRadiusPx = with(density) { settingsState.navBarCornerRadiusDp.coerceIn(12f, 34f).dp.toPx() },
-                windowLeft = bridge.navLeft,
-                windowTop = bridge.navTop,
-                windowRight = bridge.navRight,
-                windowBottom = bridge.navBottom
             )
         }
 
@@ -1243,9 +1279,11 @@ private fun VolnaAppRoot(
                                                                     }
                                                                 },
                                                                 onOpenVersionDialog = { bridge.showVersionDialog = true },
+                                                                onAddToQueueNext = { track -> viewModel.addToQueue(track, true) },
                                                                 collageTemplate = bridge.settingsState.collageTemplate,
                                                                 autoSwitchCollage = bridge.settingsState.autoSwitchCollage,
-                                                                smoothCornersEnabled = bridge.settingsState.smoothCornersEnabled
+                                                                smoothCornersEnabled = bridge.settingsState.smoothCornersEnabled,
+                                                                animationsLevel = animLv
                                                             )
                                                         }
                                                     }
@@ -1273,7 +1311,8 @@ private fun VolnaAppRoot(
                                                                 onPlayTrack = viewModel::playTrack,
                                                                 onLikeTrack = viewModel::toggleLike,
                                                                 onDownloadTrack = viewModel::toggleOfflineDownload,
-                                                                onOpenTrackActions = { bridge.activeTrackActionSheet = it }
+                                                                onOpenTrackActions = { bridge.activeTrackActionSheet = it },
+                                                                onAddToQueueNext = { track -> viewModel.addToQueue(track, true) }
                                                             )
                                                         }
                                                     }
@@ -1331,6 +1370,7 @@ private fun VolnaAppRoot(
                                                                 onBatchAddToPlaylist = { selected -> bridge.tracksForPlaylistAdd = selected },
                                                                 onBatchEditTags = { selected -> bridge.tracksForBatchEditor = selected },
                                                                 onBatchDeleteTracks = viewModel::deleteTracksBatch,
+                                                                onAddToQueueNext = { track -> viewModel.addToQueue(track, true) },
                                                                 libraryGridFolders = bridge.settingsState.libraryGridFolders,
                                                                 backGestureNavigatesFolders = bridge.settingsState.backGestureNavigatesFolders,
                                                                 smoothCornersEnabled = bridge.settingsState.smoothCornersEnabled,
@@ -1400,6 +1440,7 @@ private fun VolnaAppRoot(
                                                             onBatchLike = { ids -> viewModel.likeTracksBatch(ids, liked = true) },
                                                             onBatchAddToQueue = viewModel::addTracksToQueueBatch,
                                                             onBatchEditTags = { selected -> bridge.tracksForBatchEditor = selected },
+                                                            onAddToQueueNext = { track -> viewModel.addToQueue(track, true) },
                                                             coverZoomOnPause = bridge.settingsState.playlistCoverZoomOnPause
                                                         )
                                                     }
@@ -1459,7 +1500,8 @@ private fun VolnaAppRoot(
                                                             onPlayTrack = viewModel::playTrack,
                                                             onLikeTrack = viewModel::toggleLike,
                                                             onDownloadTrack = viewModel::toggleOfflineDownload,
-                                                            onOpenTrackActions = { bridge.activeTrackActionSheet = it }
+                                                            onOpenTrackActions = { bridge.activeTrackActionSheet = it },
+                                                            onAddToQueueNext = { track -> viewModel.addToQueue(track, true) }
                                                         )
                                                     }
 
@@ -1794,37 +1836,17 @@ private fun VolnaAppRoot(
                                                             }
                                                         }
                                                         val navShape = RoundedCornerShape(topStart = cornerDp, topEnd = cornerDp)
-                                                        val barAlpha = if (bridge.hasLiveBackdropBlur) {
-                                                            (0.84f + (bridge.settingsState.glassOpacity - 0.45f) * 0.24f).coerceIn(0.84f, 0.96f)
-                                                        } else {
-                                                            1f
-                                                        }
                                                         Surface(
                                                             shape = navShape,
-                                                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = barAlpha),
+                                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                             contentColor = MaterialTheme.colorScheme.onSurface,
-                                                            tonalElevation = 0.dp,
+                                                            tonalElevation = 6.dp,
+                                                            shadowElevation = 6.dp,
                                                             border = BorderStroke(
                                                                 width = 0.8.dp,
-                                                                color = MaterialTheme.colorScheme.outlineVariant.copy(
-                                                                    alpha = if (bridge.hasLiveBackdropBlur) 0.28f else 0.18f
-                                                                )
+                                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)
                                                             ),
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .then(
-                                                                    if (bridge.hasLiveBackdropBlur) {
-                                                                        Modifier.onGloballyPositioned { coords ->
-                                                                            if (coords.isAttached) {
-                                                                                val bounds = coords.boundsInWindow()
-                                                                                bridge.navLeft = bounds.left
-                                                                                bridge.navTop = bounds.top
-                                                                                bridge.navRight = bounds.right
-                                                                                bridge.navBottom = bounds.bottom
-                                                                            }
-                                                                        }
-                                                                    } else Modifier
-                                                                )
+                                                            modifier = Modifier.fillMaxWidth()
                                                         ) {
                                                             NavigationBar(
                                                                 containerColor = Color.Transparent,
@@ -1870,10 +1892,12 @@ private fun VolnaAppRoot(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                SnackbarHost(
-                    hostState = snackbarHostState,
+                VolnaBottomToastHost(
+                    toast = activeToast,
+                    onDismiss = { activeToast = null },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp)
                         .padding(bottom = bottomOverlayPadding + 8.dp)
                 )
             }
@@ -1890,7 +1914,8 @@ private fun VolnaAppRoot(
             miniLeft = bridge.lastMiniLeft,
             miniTop = bridge.lastMiniTop,
             miniRight = bridge.lastMiniRight,
-            miniBottom = bridge.lastMiniBottom
+            miniBottom = bridge.lastMiniBottom,
+            isSearchingOnlineLyrics = isSearchingLyrics
         )
 
         BackHandler(enabled = bridge.showOnboarding) {
@@ -2027,6 +2052,35 @@ private fun VolnaAppRoot(
         )
     }
 
+    if (bridge.showBluetoothSheet) {
+        val audioCaps by viewModel.audioCapabilities.collectAsStateWithLifecycle()
+        val savedDeviceProfiles by viewModel.savedDeviceProfiles.collectAsStateWithLifecycle()
+        com.example.ui.screens.BluetoothAudioDeviceSheet(
+            btInfo = bluetoothInfo,
+            audioCapabilities = audioCaps,
+            savedDeviceProfiles = savedDeviceProfiles,
+            autoPlayOnBluetooth = settingsState.autoPlayOnBluetooth,
+            onToggleAutoPlay = viewModel::setAutoPlayOnBluetooth,
+            onApplyDeviceProfile = viewModel::applyEqProfileForDevice,
+            onSaveProfileForDevice = viewModel::saveCurrentEqProfileForDevice,
+            onDeleteDeviceProfile = viewModel::deleteDeviceEqProfile,
+            onRefreshBattery = {
+                viewModel.refreshBluetoothState()
+                viewModel.refreshAudioCapabilities()
+            },
+            onOpenEqualizer = { bridge.showEqualizerSheet = true },
+            onOpenBluetoothSettings = {
+                runCatching {
+                    context.startActivity(
+                        Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            },
+            onDismiss = { bridge.showBluetoothSheet = false }
+        )
+    }
+
     if (bridge.showSleepTimerSheet) {
         SleepTimerBottomSheet(
             remainingSec = playbackState.sleepTimerRemainingSec,
@@ -2091,59 +2145,38 @@ private fun VolnaVersionDialog(
     onDismiss: () -> Unit
 ) {
     val strings = rememberAppStrings()
-    AlertDialog(
+    VolnaPixelDialog(
         onDismissRequest = onDismiss,
-        icon = {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Waves,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
-        },
-        title = {
-            Text(
-                text = strings.versionDialogTitle,
-                fontWeight = FontWeight.Bold
+        title = strings.versionDialogTitle,
+        subtitle = "${strings.appName} v${BuildConfig.VERSION_NAME} • ${strings.versionBetaBadge}",
+        centerHeader = true,
+        customBadge = {
+            LiveAnimatedWaveBadge(
+                badgeSize = 58.dp,
+                isAnimated = true
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "${strings.appName} v${BuildConfig.VERSION_NAME} • ${strings.versionBetaBadge}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "${strings.versionBuildLabel}: #${BuildConfig.VERSION_CODE} (${strings.versionBetaBadge})",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = strings.versionEngineLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
         },
         confirmButton = {
             Button(
                 onClick = onDismiss,
+                shape = CircleShape,
                 modifier = Modifier.testTag("version_dialog_ok_button")
             ) {
-                Text(strings.versionOkBtn)
+                Text(strings.versionOkBtn, fontWeight = FontWeight.Bold)
             }
         }
-    )
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            PixelGroupedInfoRow(
+                label = strings.versionBuildLabel,
+                value = "#${BuildConfig.VERSION_CODE} (${strings.versionBetaBadge})",
+                shape = pixelGroupShape(0, 2)
+            )
+            PixelGroupedInfoRow(
+                label = strings.aboutEngineTitle,
+                value = "Media3 ExoPlayer • 64-bit DSP",
+                shape = pixelGroupShape(1, 2)
+            )
+        }
+    }
 }

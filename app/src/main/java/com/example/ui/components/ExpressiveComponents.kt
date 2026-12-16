@@ -113,6 +113,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription as semanticsContentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -128,6 +130,8 @@ import com.example.data.model.DownloadStatus
 import com.example.data.model.SpotifyAuthState
 import com.example.data.model.Track
 import com.example.data.model.TrackSource
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.example.player.BluetoothAudioDeviceInfo
 import com.example.player.VolnaStereoDspProcessor
 import com.example.ui.i18n.rememberAppStrings
@@ -894,6 +898,67 @@ fun <T> ExpressiveFilterGroup(
 }
 
 @Composable
+fun PlayPauseMorphIcon(
+    isPlaying: Boolean,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 26.dp,
+    contentDescription: String? = null
+) {
+    val morphT by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.68f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "playPauseMorph"
+    )
+    val leftPath = remember { Path() }
+    val rightPath = remember { Path() }
+
+    val semanticsModifier = if (contentDescription != null) {
+        Modifier.semantics { semanticsContentDescription = contentDescription }
+    } else {
+        Modifier
+    }
+
+    Canvas(modifier = modifier.then(semanticsModifier).size(size)) {
+        val t = morphT.coerceIn(0f, 1f)
+        val w = this.size.width
+        val h = this.size.height
+
+        fun lx(a: Float, b: Float) = w * (a + (b - a) * t)
+        fun ly(a: Float, b: Float) = h * (a + (b - a) * t)
+
+        // Left half of play triangle smoothly splitting into left pause bar
+        leftPath.reset()
+        leftPath.moveTo(lx(0.22f, 0.22f), ly(0.16f, 0.19f))
+        leftPath.lineTo(lx(0.515f, 0.415f), ly(0.335f, 0.19f))
+        leftPath.lineTo(lx(0.515f, 0.415f), ly(0.665f, 0.81f))
+        leftPath.lineTo(lx(0.22f, 0.22f), ly(0.84f, 0.81f))
+        leftPath.close()
+
+        // Right tip of play triangle smoothly expanding into right pause bar
+        rightPath.reset()
+        rightPath.moveTo(lx(0.495f, 0.585f), ly(0.325f, 0.19f))
+        rightPath.lineTo(lx(0.84f, 0.78f), ly(0.50f, 0.19f))
+        rightPath.lineTo(lx(0.84f, 0.78f), ly(0.50f, 0.81f))
+        rightPath.lineTo(lx(0.495f, 0.585f), ly(0.675f, 0.81f))
+        rightPath.close()
+
+        val cornerStroke = Stroke(
+            width = 2.0.dp.toPx(),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+        drawPath(path = leftPath, color = tint)
+        drawPath(path = leftPath, color = tint, style = cornerStroke)
+        drawPath(path = rightPath, color = tint)
+        drawPath(path = rightPath, color = tint, style = cornerStroke)
+    }
+}
+
+@Composable
 fun WavyProgressSeekBar(
     progress: Float,
     isPlaying: Boolean,
@@ -903,6 +968,7 @@ fun WavyProgressSeekBar(
     totalDurationMs: Long = 0L,
     abLoopStartFraction: Float? = null,
     abLoopEndFraction: Float? = null,
+    stickMorphSignal: Int = 0,
     activeColor: Color = MaterialTheme.colorScheme.primary,
     trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     loopColor: Color = MaterialTheme.colorScheme.tertiary
@@ -911,10 +977,39 @@ fun WavyProgressSeekBar(
     val padPx = remember(density) { with(density) { 10.dp.toPx() } }
     var widthPx by remember { mutableFloatStateOf(1f) }
     var isDragging by remember { mutableStateOf(false) }
+    var isSeekPulseActive by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
     val interpolatedProgressState = remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
     val latestProgress by rememberUpdatedState(progress.coerceIn(0f, 1f))
     val latestDragFraction by rememberUpdatedState(dragFraction)
+    var pulseTriggerCounter by remember { mutableIntStateOf(0) }
+    var lastObservedProgress by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
+
+    LaunchedEffect(stickMorphSignal) {
+        if (stickMorphSignal > 0) {
+            pulseTriggerCounter++
+        }
+    }
+
+    LaunchedEffect(latestProgress, isDragging) {
+        if (!isDragging) {
+            val diff = abs(latestProgress - lastObservedProgress)
+            if (diff > 0.045f) {
+                pulseTriggerCounter++
+            }
+            lastObservedProgress = latestProgress
+        } else {
+            lastObservedProgress = latestProgress
+        }
+    }
+
+    LaunchedEffect(pulseTriggerCounter) {
+        if (pulseTriggerCounter > 0) {
+            isSeekPulseActive = true
+            delay(760L)
+            isSeekPulseActive = false
+        }
+    }
 
     LaunchedEffect(isPlaying, isDragging, totalDurationMs) {
         if (isDragging) {
@@ -980,10 +1075,21 @@ fun WavyProgressSeekBar(
         )
     } else null
 
-    val thumbRadiusState = animateDpAsState(
-        targetValue = if (isDragging) 9.5.dp else 6.5.dp,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
-        label = "thumbRadius"
+    val stickActive = isDragging || isSeekPulseActive
+    val thumbWidthState = animateDpAsState(
+        targetValue = if (stickActive) 4.2.dp else 9.dp,
+        animationSpec = spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMedium),
+        label = "thumbWidth"
+    )
+    val thumbHeightState = animateDpAsState(
+        targetValue = if (stickActive) 24.dp else 9.dp,
+        animationSpec = spring(dampingRatio = 0.60f, stiffness = Spring.StiffnessMedium),
+        label = "thumbHeight"
+    )
+    val thumbGapState = animateDpAsState(
+        targetValue = if (stickActive) 9.5.dp else 8.dp,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+        label = "thumbGap"
     )
     val reusablePath = remember { Path() }
 
@@ -995,12 +1101,13 @@ fun WavyProgressSeekBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .height(42.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(padPx) {
                 detectTapGestures { offset ->
                     val frac = mapXToFraction(offset.x)
                     interpolatedProgressState.floatValue = frac
+                    pulseTriggerCounter++
                     onSeekFraction(frac)
                 }
             }
@@ -1021,6 +1128,7 @@ fun WavyProgressSeekBar(
                     onDragEnd = {
                         val finalFrac = dragFraction
                         interpolatedProgressState.floatValue = finalFrac
+                        pulseTriggerCounter++
                         onSeekFraction(finalFrac)
                         isDragging = false
                     },
@@ -1034,20 +1142,26 @@ fun WavyProgressSeekBar(
             val displayProgress = (if (isDragging) dragFraction else interpolatedProgressState.floatValue).coerceIn(0f, 1f)
             val amplitude = amplitudeState.value
             val wavePhase = waveInfinitePhaseState?.value ?: 0f
-            val thumbRadius = thumbRadiusState.value
+            val thumbW = thumbWidthState.value.toPx()
+            val thumbH = thumbHeightState.value.toPx()
+            val gapHalfPx = thumbGapState.value.toPx()
 
             val cy = size.height / 2f
             val pad = padPx
-            val usableW = (size.width - pad * 2f).coerceAtLeast(1f)
-            val activeEndX = pad + usableW * displayProgress
+            val trackEndX = size.width - pad
+            val usableW = (trackEndX - pad).coerceAtLeast(1f)
+            val thumbCenterX = pad + usableW * displayProgress
 
-            drawLine(
-                color = trackColor,
-                start = Offset(activeEndX, cy),
-                end = Offset(size.width - pad, cy),
-                strokeWidth = if (isDragging) 3.8.dp.toPx() else 3.dp.toPx(),
-                cap = StrokeCap.Round
-            )
+            val inactiveStartX = (thumbCenterX + gapHalfPx).coerceAtLeast(pad)
+            if (inactiveStartX < trackEndX - 1f) {
+                drawLine(
+                    color = trackColor,
+                    start = Offset(inactiveStartX, cy),
+                    end = Offset(trackEndX, cy),
+                    strokeWidth = if (stickActive) 3.8.dp.toPx() else 3.2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
 
             // Draw A-B loop highlight range & markers if set
             if (abLoopStartFraction != null) {
@@ -1074,9 +1188,24 @@ fun WavyProgressSeekBar(
                 )
             }
 
+            val activeEndX = (thumbCenterX - gapHalfPx).coerceAtMost(trackEndX)
             if (activeEndX > pad + 1f) {
-                val activeStroke = if (isDragging) 4.dp.toPx() else 3.2.dp.toPx()
+                val activeStroke = if (stickActive) 4.dp.toPx() else 3.4.dp.toPx()
                 if (amplitude <= 0.01f) {
+                    drawLine(
+                        color = activeColor.copy(alpha = 0.16f),
+                        start = Offset(pad, cy),
+                        end = Offset(activeEndX, cy),
+                        strokeWidth = activeStroke + 7.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = activeColor.copy(alpha = 0.30f),
+                        start = Offset(pad, cy),
+                        end = Offset(activeEndX, cy),
+                        strokeWidth = activeStroke + 2.8.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
                     drawLine(
                         color = activeColor,
                         start = Offset(pad, cy),
@@ -1098,23 +1227,36 @@ fun WavyProgressSeekBar(
                     }
                     drawPath(
                         path = reusablePath,
+                        color = activeColor.copy(alpha = 0.16f),
+                        style = Stroke(width = activeStroke + 7.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawPath(
+                        path = reusablePath,
+                        color = activeColor.copy(alpha = 0.30f),
+                        style = Stroke(width = activeStroke + 2.8.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawPath(
+                        path = reusablePath,
                         color = activeColor,
                         style = Stroke(width = activeStroke, cap = StrokeCap.Round)
                     )
                 }
             }
 
-            if (isDragging) {
-                drawCircle(
-                    color = activeColor.copy(alpha = 0.22f),
-                    radius = thumbRadius.toPx() * 1.55f,
-                    center = Offset(activeEndX, cy)
+            if (stickActive) {
+                val haloPad = 3.5.dp.toPx()
+                drawRoundRect(
+                    color = activeColor.copy(alpha = 0.24f),
+                    topLeft = Offset(thumbCenterX - thumbW / 2f - haloPad, cy - thumbH / 2f - haloPad),
+                    size = Size(thumbW + haloPad * 2f, thumbH + haloPad * 2f),
+                    cornerRadius = CornerRadius((thumbW + haloPad * 2f) / 2f, (thumbW + haloPad * 2f) / 2f)
                 )
             }
-            drawCircle(
+            drawRoundRect(
                 color = activeColor,
-                radius = thumbRadius.toPx(),
-                center = Offset(activeEndX, cy)
+                topLeft = Offset(thumbCenterX - thumbW / 2f, cy - thumbH / 2f),
+                size = Size(thumbW, thumbH),
+                cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f)
             )
         }
 
@@ -1123,7 +1265,7 @@ fun WavyProgressSeekBar(
             val thumbCenterX = padPx + usableW * dragFraction.coerceIn(0f, 1f)
             val halfPillPx = with(density) { 28.dp.toPx() }
             val clampedX = (thumbCenterX - halfPillPx).coerceIn(0f, (widthPx - halfPillPx * 2f).coerceAtLeast(0f))
-            val liftYPx = with(density) { (-28).dp.roundToPx() }
+            val liftYPx = with(density) { (-30).dp.roundToPx() }
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.inverseSurface,
@@ -1270,18 +1412,28 @@ fun BluetoothBatteryChip(
     val strings = rememberAppStrings()
     val interactionSource = remember { MutableInteractionSource() }
 
-    val batteryText = buildString {
-        if (!btInfo.isWired) {
+    val batterySegments = remember(
+        btInfo.isWired,
+        btInfo.leftBattery,
+        btInfo.rightBattery,
+        btInfo.caseBattery,
+        btInfo.batteryPercent,
+        strings
+    ) {
+        if (btInfo.isWired) {
+            emptyList()
+        } else {
             val l = btInfo.leftBattery
             val r = btInfo.rightBattery
             val c = btInfo.caseBattery
             when {
-                l != null && r != null -> {
-                    append("${strings.btBatteryLeftShort} $l% ${strings.btBatteryRightShort} $r%")
-                    if (c != null) append(" • $c%")
+                l != null && r != null -> buildList {
+                    add("${strings.btBatteryLeftShort} $l%" to l)
+                    add("${strings.btBatteryRightShort} $r%" to r)
+                    if (c != null) add("C $c%" to c)
                 }
-                btInfo.batteryPercent != null -> append("${btInfo.batteryPercent}%")
-                btInfo.needsPermissionForBattery -> append(strings.btGrantPermissionHint)
+                btInfo.batteryPercent != null -> listOf("${btInfo.batteryPercent}%" to btInfo.batteryPercent)
+                else -> emptyList()
             }
         }
     }
@@ -1290,47 +1442,84 @@ fun BluetoothBatteryChip(
         onClick = onClick,
         interactionSource = interactionSource,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.88f),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.90f),
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
         modifier = modifier
-            .expressivePressBounce(interactionSource, pressedScale = 1.05f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.045f)
             .testTag("bluetooth_battery_chip")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(
-                horizontal = if (compact) 8.dp else 10.dp,
-                vertical = if (compact) 3.dp else 5.dp
+                horizontal = if (compact) 8.dp else 11.dp,
+                vertical = if (compact) 4.dp else 6.dp
             )
         ) {
-            Icon(
-                imageVector = if (btInfo.isWired) Icons.Filled.Headphones else Icons.Filled.BluetoothAudio,
-                contentDescription = btInfo.deviceName,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(if (compact) 13.dp else 15.dp)
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(if (compact) 18.dp else 22.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+            ) {
+                Icon(
+                    imageVector = if (btInfo.isWired) Icons.Filled.Headphones else Icons.Filled.BluetoothAudio,
+                    contentDescription = btInfo.deviceName,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(if (compact) 12.dp else 14.dp)
+                )
+            }
             Text(
                 text = btInfo.deviceName,
                 style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = if (compact) 110.dp else 170.dp)
             )
-            if (batteryText.isNotEmpty()) {
+            if (batterySegments.isNotEmpty()) {
+                batterySegments.forEach { (label, pct) ->
+                    val dotColor = when {
+                        pct <= 20 -> MaterialTheme.colorScheme.error
+                        pct <= 45 -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = dotColor.copy(alpha = 0.14f)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (compact) 5.dp else 6.dp,
+                                vertical = 2.dp
+                            )
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (compact) 4.dp else 5.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = dotColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            } else if (!btInfo.isWired && btInfo.needsPermissionForBattery) {
                 Icon(
                     imageVector = Icons.Filled.BatteryChargingFull,
-                    contentDescription = null,
+                    contentDescription = strings.btGrantPermissionHint,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(if (compact) 12.dp else 14.dp)
-                )
-                Text(
-                    text = batteryText,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1
                 )
             }
         }
@@ -1422,6 +1611,8 @@ fun TrackListRow(
     onLikeClick: () -> Unit,
     onDownloadClick: () -> Unit,
     modifier: Modifier = Modifier,
+    shape: Shape = TrackRowShape,
+    outerPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 1.5.dp),
     onOpenActions: (() -> Unit)? = null,
     onAddToPlaylistClick: (() -> Unit)? = null,
     onAddToQueueNextClick: (() -> Unit)? = null,
@@ -1435,13 +1626,19 @@ fun TrackListRow(
     val strings = rememberAppStrings()
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     var menuExpanded by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val swipeOffset = remember { Animatable(0f) }
+    val maxSwipePx = remember(density) { with(density) { 96.dp.toPx() } }
+    val triggerThresholdPx = remember(density) { with(density) { 58.dp.toPx() } }
+    var thresholdHapticFired by remember { mutableStateOf(false) }
 
     val rowBg = when {
         selectionMode && isSelected -> MaterialTheme.colorScheme.tertiaryContainer
         isCurrent -> MaterialTheme.colorScheme.primaryContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val titleColor = when {
         selectionMode && isSelected -> MaterialTheme.colorScheme.onTertiaryContainer
@@ -1449,8 +1646,8 @@ fun TrackListRow(
         else -> MaterialTheme.colorScheme.onSurface
     }
     val subColor = when {
-        selectionMode && isSelected -> MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.78f)
-        isCurrent -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+        selectionMode && isSelected -> MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.80f)
+        isCurrent -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.80f)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -1458,207 +1655,323 @@ fun TrackListRow(
         "${track.artist} • ${formatDuration(track.durationMs)}"
     }
 
-    Surface(
-        color = rowBg,
-        contentColor = titleColor,
-        shape = TrackRowShape,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .clip(TrackRowShape)
-            .combinedClickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = {
-                    if (selectionMode && onToggleSelect != null) {
-                        onToggleSelect()
-                    } else {
-                        onPlayClick()
+    val swipeModifier = if (!selectionMode) {
+        Modifier.pointerInput(track.id, onAddToQueueNextClick, onLikeClick) {
+            detectHorizontalDragGestures(
+                onDragStart = { thresholdHapticFired = false },
+                onHorizontalDrag = { change, dragAmount ->
+                    val current = swipeOffset.value
+                    val allowRight = onAddToQueueNextClick != null
+                    val minBound = -maxSwipePx
+                    val maxBound = if (allowRight) maxSwipePx else 0f
+                    val next = (current + dragAmount).coerceIn(minBound, maxBound)
+                    if (abs(next) > 2f) {
+                        change.consume()
+                        if (!thresholdHapticFired && abs(next) >= triggerThresholdPx) {
+                            thresholdHapticFired = true
+                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        } else if (thresholdHapticFired && abs(next) < triggerThresholdPx * 0.82f) {
+                            thresholdHapticFired = false
+                        }
+                        scope.launch { swipeOffset.snapTo(next) }
                     }
                 },
-                onLongClick = {
-                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    if (onToggleSelect != null && !selectionMode) {
-                        onToggleSelect()
-                    } else if (onOpenActions != null) {
-                        onOpenActions()
+                onDragEnd = {
+                    val settled = swipeOffset.value
+                    when {
+                        settled >= triggerThresholdPx && onAddToQueueNextClick != null -> onAddToQueueNextClick()
+                        settled <= -triggerThresholdPx -> onLikeClick()
+                    }
+                    scope.launch {
+                        swipeOffset.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.66f, stiffness = Spring.StiffnessMedium)
+                        )
+                    }
+                },
+                onDragCancel = {
+                    scope.launch {
+                        swipeOffset.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(dampingRatio = 0.66f, stiffness = Spring.StiffnessMedium)
+                        )
                     }
                 }
             )
+        }
+    } else Modifier
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(outerPadding)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 8.dp, top = 9.dp, bottom = 9.dp)
-        ) {
-            if (selectionMode) {
-                Icon(
-                    imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
-                    contentDescription = null,
-                    tint = if (isSelected) MaterialTheme.colorScheme.primary else subColor,
-                    modifier = Modifier
-                        .padding(end = 10.dp)
-                        .size(22.dp)
-                )
-            }
-            Box(contentAlignment = Alignment.Center) {
-                TrackArtwork(
-                    artworkResName = track.artworkResName,
-                    artworkUrl = track.artworkUrl,
-                    contentDescription = track.title,
-                    shape = TrackArtworkShape,
-                    maxDecodeSizePx = 180,
-                    modifier = Modifier.size(52.dp)
-                )
-                if (isCurrent) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(TrackArtworkShape)
-                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.44f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CompactPlayingBars(
-                            isPlaying = isPlaying,
-                            color = MaterialTheme.colorScheme.primary
+        val offsetVal = swipeOffset.value
+        if (abs(offsetVal) > 4f) {
+            val fraction = (abs(offsetVal) / triggerThresholdPx).coerceIn(0f, 1f)
+            val isRight = offsetVal > 0f
+            Box(
+                contentAlignment = if (isRight) Alignment.CenterStart else Alignment.CenterEnd,
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(shape)
+                    .background(
+                        if (isRight) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.tertiaryContainer
+                    )
+                    .padding(horizontal = 18.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.graphicsLayer {
+                        val s = 0.80f + 0.25f * fraction
+                        scaleX = s
+                        scaleY = s
+                        alpha = (0.35f + 0.65f * fraction).coerceIn(0f, 1f)
+                    }
+                ) {
+                    if (isRight) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = strings.swipeQueueNextLabel,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = strings.swipeQueueNextLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    } else {
+                        Text(
+                            text = strings.swipeFavoriteLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                        Icon(
+                            imageVector = if (track.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = strings.swipeFavoriteLabel,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
             }
+        }
 
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        Surface(
+            color = rowBg,
+            contentColor = titleColor,
+            shape = shape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationX = swipeOffset.value }
+                .then(swipeModifier)
+                .expressivePressBounce(interactionSource, pressedScale = 1.015f)
+                .clip(shape)
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = {
+                        if (selectionMode && onToggleSelect != null) {
+                            onToggleSelect()
+                        } else {
+                            onPlayClick()
+                        }
+                    },
+                    onLongClick = {
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (onToggleSelect != null && !selectionMode) {
+                            onToggleSelect()
+                        } else if (onOpenActions != null) {
+                            onOpenActions()
+                        }
+                    }
                 )
-                Spacer(modifier = Modifier.height(3.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    SourceBadge(track = track)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 6.dp, top = 9.dp, bottom = 9.dp)
+            ) {
+                if (selectionMode) {
+                    Icon(
+                        imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Outlined.Circle,
+                        contentDescription = null,
+                        tint = if (isSelected) MaterialTheme.colorScheme.primary else subColor,
+                        modifier = Modifier
+                            .padding(end = 10.dp)
+                            .size(22.dp)
+                    )
+                }
+                Box(contentAlignment = Alignment.Center) {
+                    TrackArtwork(
+                        artworkResName = track.artworkResName,
+                        artworkUrl = track.artworkUrl,
+                        contentDescription = track.title,
+                        shape = TrackArtworkShape,
+                        maxDecodeSizePx = 180,
+                        modifier = Modifier.size(52.dp)
+                    )
+                    if (isCurrent) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(TrackArtworkShape)
+                                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.44f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CompactPlayingBars(
+                                isPlaying = isPlaying,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = subtitleText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = subColor,
+                        text = track.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-            }
-
-            if (track.downloadStatus == DownloadStatus.DOWNLOADING) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    CircularProgressIndicator(
-                        progress = { track.downloadProgress.coerceIn(0.1f, 1f) },
-                        modifier = Modifier.size(20.dp),
-                        strokeWidth = 2.5.dp
-                    )
-                }
-            } else if (track.downloadStatus != DownloadStatus.DOWNLOADED && !track.streamUri.isNullOrBlank()) {
-                IconButton(
-                    onClick = onDownloadClick,
-                    modifier = Modifier.minimumInteractiveComponentSize()
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = strings.downloadCd,
-                        tint = subColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            SparklingLikeButton(
-                isLiked = track.isLiked,
-                onClick = onLikeClick,
-                inactiveTint = subColor
-            )
-
-            if (onOpenActions != null) {
-                Surface(
-                    onClick = onOpenActions,
-                    shape = CircleShape,
-                    color = if (isCurrent) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHighest,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .minimumInteractiveComponentSize()
-                        .testTag("track_more_${track.id}")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = strings.trackActionsCd,
-                            modifier = Modifier.size(19.dp)
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        SourceBadge(track = track)
+                        Text(
+                            text = subtitleText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = subColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-            } else if (onAddToPlaylistClick != null || onAddToQueueNextClick != null || onTrackInfoClick != null || onExtraMenuAction != null) {
-                Box {
+
+                if (track.downloadStatus == DownloadStatus.DOWNLOADING) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            progress = { track.downloadProgress.coerceIn(0.1f, 1f) },
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.5.dp
+                        )
+                    }
+                } else if (track.downloadStatus != DownloadStatus.DOWNLOADED && !track.streamUri.isNullOrBlank()) {
                     IconButton(
-                        onClick = { menuExpanded = true },
+                        onClick = onDownloadClick,
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = strings.trackActionsCd,
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = strings.downloadCd,
                             tint = subColor,
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
+                }
+
+                SparklingLikeButton(
+                    isLiked = track.isLiked,
+                    onClick = onLikeClick,
+                    inactiveTint = subColor
+                )
+
+                if (onOpenActions != null) {
+                    IconButton(
+                        onClick = onOpenActions,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("track_more_${track.id}")
                     ) {
-                        if (onAddToQueueNextClick != null) {
-                            DropdownMenuItem(
-                                text = { Text(strings.playNextMenu) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onAddToQueueNextClick()
-                                }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isCurrent) MaterialTheme.colorScheme.surface
+                                    else MaterialTheme.colorScheme.surfaceContainerHighest
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = strings.trackActionsCd,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
-                        if (onAddToPlaylistClick != null) {
-                            DropdownMenuItem(
-                                text = { Text(strings.addToPlaylistMenu) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onAddToPlaylistClick()
-                                }
+                    }
+                } else if (onAddToPlaylistClick != null || onAddToQueueNextClick != null || onTrackInfoClick != null || onExtraMenuAction != null) {
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = strings.trackActionsCd,
+                                tint = subColor,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        if (onTrackInfoClick != null) {
-                            DropdownMenuItem(
-                                text = { Text(strings.trackInfoMenu) },
-                                leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onTrackInfoClick()
-                                }
-                            )
-                        }
-                        if (extraMenuActionLabel != null && onExtraMenuAction != null) {
-                            DropdownMenuItem(
-                                text = { Text(extraMenuActionLabel) },
-                                onClick = {
-                                    menuExpanded = false
-                                    onExtraMenuAction()
-                                }
-                            )
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            if (onAddToQueueNextClick != null) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.playNextMenu) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onAddToQueueNextClick()
+                                    }
+                                )
+                            }
+                            if (onAddToPlaylistClick != null) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.addToPlaylistMenu) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onAddToPlaylistClick()
+                                    }
+                                )
+                            }
+                            if (onTrackInfoClick != null) {
+                                DropdownMenuItem(
+                                    text = { Text(strings.trackInfoMenu) },
+                                    leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onTrackInfoClick()
+                                    }
+                                )
+                            }
+                            if (extraMenuActionLabel != null && onExtraMenuAction != null) {
+                                DropdownMenuItem(
+                                    text = { Text(extraMenuActionLabel) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onExtraMenuAction()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -1757,3 +2070,191 @@ fun FormatBadge(format: String) {
         )
     }
 }
+
+@Composable
+fun LiveAnimatedWaveBadge(
+    isAnimated: Boolean = true,
+    waveColor: Color = MaterialTheme.colorScheme.primary,
+    secondaryWaveColor: Color = MaterialTheme.colorScheme.tertiary,
+    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    modifier: Modifier = Modifier,
+    badgeSize: Dp = 26.dp
+) {
+    val wavePhase = if (isAnimated) {
+        val infinite = rememberInfiniteTransition(label = "homeLiveWave")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(1900, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "homeWavePhase"
+        ).value
+    } else {
+        0.8f
+    }
+
+    val morphProgress = if (isAnimated) {
+        val infinite = rememberInfiniteTransition(label = "homeWaveMorph")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(3400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "homeBadgeMorph"
+        ).value
+    } else {
+        0.3f
+    }
+
+    val morph = remember {
+        Morph(ExpressivePolygons.Flower7, ExpressivePolygons.Cookie8)
+    }
+    val badgeShape = remember(morphProgress) {
+        MorphPolygonShape(morph = morph, progress = morphProgress)
+    }
+    val wavePath1 = remember { Path() }
+    val wavePath2 = remember { Path() }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(badgeSize)
+            .clip(badgeShape)
+            .background(containerColor)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize().padding((badgeSize * 0.16f).coerceAtLeast(3.dp))) {
+            val w = size.width
+            val h = size.height
+            val cy = h * 0.52f
+            val step = (w / 14f).coerceAtLeast(1.5f)
+            val strokeScale = (badgeSize / 26.dp).coerceIn(1f, 2f)
+
+            wavePath1.reset()
+            wavePath2.reset()
+            var x = 0f
+            var started = false
+            while (x <= w) {
+                val t = x / w.coerceAtLeast(1f)
+                val envelope = sin(t * PI.toFloat()).coerceAtLeast(0.15f)
+                val y1 = cy + (h * 0.28f * envelope) * sin(t * 2.2f * PI.toFloat() - wavePhase)
+                val y2 = cy + (h * 0.22f * envelope) * sin(t * 1.8f * PI.toFloat() - wavePhase * 1.35f + 1.4f)
+                if (!started) {
+                    wavePath1.moveTo(x, y1)
+                    wavePath2.moveTo(x, y2)
+                    started = true
+                } else {
+                    wavePath1.lineTo(x, y1)
+                    wavePath2.lineTo(x, y2)
+                }
+                x += step
+            }
+            drawPath(
+                path = wavePath2,
+                color = secondaryWaveColor.copy(alpha = 0.72f),
+                style = Stroke(width = (1.6f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+            drawPath(
+                path = wavePath1,
+                color = waveColor,
+                style = Stroke(width = (2.1f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+    }
+}
+
+@Composable
+fun AnimatedMorphingShapeRibbon(
+    isAnimated: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val morphPhase = if (isAnimated) {
+        val infinite = rememberInfiniteTransition(label = "shapeRibbon")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(5400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "shapeRibbonPhase"
+        ).value
+    } else {
+        0.5f
+    }
+
+    val morphPairs = remember {
+        listOf(
+            Morph(ExpressivePolygons.Cookie12, ExpressivePolygons.SunnyBurst),
+            Morph(ExpressivePolygons.Clover6, ExpressivePolygons.Star8),
+            Morph(ExpressivePolygons.Scallop10, ExpressivePolygons.PetalCircle),
+            Morph(ExpressivePolygons.Flower7, ExpressivePolygons.PillStar),
+            Morph(ExpressivePolygons.Star5, ExpressivePolygons.Diamond8),
+            Morph(ExpressivePolygons.PuffyPill, ExpressivePolygons.SoftBurst10),
+            Morph(ExpressivePolygons.SoftTriangle, ExpressivePolygons.RoundedHexagon)
+        )
+    }
+
+    val colors = listOf(
+        MaterialTheme.colorScheme.primaryContainer,
+        MaterialTheme.colorScheme.tertiaryContainer,
+        MaterialTheme.colorScheme.secondaryContainer,
+        MaterialTheme.colorScheme.primaryContainer,
+        MaterialTheme.colorScheme.tertiaryContainer,
+        MaterialTheme.colorScheme.secondaryContainer,
+        MaterialTheme.colorScheme.primaryContainer
+    )
+    val iconColors = listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.tertiary,
+        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.onPrimaryContainer,
+        MaterialTheme.colorScheme.onTertiaryContainer,
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.tertiary
+    )
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+    ) {
+        morphPairs.forEachIndexed { idx, morph ->
+            val p = ((sin(morphPhase + idx * 0.95f) + 1f) * 0.5f).coerceIn(0f, 1f)
+            val rot = if (isAnimated) {
+                (morphPhase * (180f / PI.toFloat()) * (if (idx % 2 == 0) 0.28f else -0.22f)) + idx * 24f
+            } else {
+                idx * 24f
+            }
+            val scalePulse = if (isAnimated) 0.90f + 0.14f * sin(morphPhase * 1.5f + idx * 0.8f) else 1f
+            val shape = MorphPolygonShape(morph = morph, progress = p, rotationDegrees = rot)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(25.dp)
+                    .graphicsLayer {
+                        scaleX = scalePulse
+                        scaleY = scalePulse
+                    }
+                    .clip(shape)
+                    .background(colors[idx])
+                    .border(
+                        width = 1.dp,
+                        color = iconColors[idx].copy(alpha = 0.25f),
+                        shape = shape
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(iconColors[idx])
+                )
+            }
+        }
+    }
+}
+
