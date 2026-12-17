@@ -68,13 +68,24 @@ class PlaybackControllerManager(
     private var persistShuffleEnabled = true
     private var crossfadeCurve = "s_curve"
     private var sleepTimerFadeOut = true
+    private var seekGuardUntilMs = 0L
+
+    private fun resolveEffectivePlaying(mc: MediaController): Boolean {
+        val withinSeekWindow = System.currentTimeMillis() < seekGuardUntilMs &&
+            mc.playWhenReady &&
+            mc.playbackState != Player.STATE_IDLE &&
+            mc.playbackState != Player.STATE_ENDED
+        return if (withinSeekWindow) true else mc.isPlaying
+    }
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) consecutiveErrorCount = 0
-            else flushListeningTime()
+            else if (System.currentTimeMillis() >= seekGuardUntilMs) flushListeningTime()
             syncFromPlayer()
-            persistSessionSnapshot()
+            if (System.currentTimeMillis() >= seekGuardUntilMs) {
+                persistSessionSnapshot()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -414,6 +425,7 @@ class PlaybackControllerManager(
             }
             return
         }
+        seekGuardUntilMs = 0L
         if (mc.isPlaying) {
             mc.pause()
             _uiState.update { it.copy(isPlaying = false) }
@@ -468,6 +480,7 @@ class PlaybackControllerManager(
     fun seekTo(positionMs: Long) {
         val duration = _progress.value.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs.coerceAtLeast(0L)
         val clamped = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
+        seekGuardUntilMs = System.currentTimeMillis() + 900L
         val mc = controller
         if (mc != null && mc.mediaItemCount > 0) {
             mc.seekTo(clamped)
@@ -484,6 +497,7 @@ class PlaybackControllerManager(
     fun skipNext() {
         val mc = controller ?: return
         if (mc.mediaItemCount == 0) return
+        seekGuardUntilMs = System.currentTimeMillis() + 650L
         if (mc.hasNextMediaItem()) {
             mc.seekToNextMediaItem()
         } else if (_uiState.value.queue.isNotEmpty()) {
@@ -494,6 +508,7 @@ class PlaybackControllerManager(
     fun skipPrevious() {
         val mc = controller ?: return
         if (mc.mediaItemCount == 0) return
+        seekGuardUntilMs = System.currentTimeMillis() + 650L
         if (mc.currentPosition > 3000L) {
             mc.seekTo(0L)
         } else if (mc.hasPreviousMediaItem()) {
@@ -674,12 +689,13 @@ class PlaybackControllerManager(
         val matchedTrack = currentMediaId?.let { trackLookup[it] } ?: _uiState.value.currentTrack
         val duration = mc.duration.takeIf { it > 0L } ?: matchedTrack?.durationMs ?: 0L
         val pos = mc.currentPosition.coerceAtLeast(0L)
+        val effectivePlaying = resolveEffectivePlaying(mc)
         _progress.value = PlaybackProgress(positionMs = pos, durationMs = duration)
         _uiState.update { state ->
             state.copy(
                 currentTrack = matchedTrack,
                 currentQueueIndex = mc.currentMediaItemIndex,
-                isPlaying = mc.isPlaying,
+                isPlaying = effectivePlaying,
                 isBuffering = mc.playbackState == Player.STATE_BUFFERING,
                 positionMs = pos,
                 durationMs = duration,
@@ -689,7 +705,7 @@ class PlaybackControllerManager(
         }
         updateWidgetForTrack(
             track = matchedTrack,
-            isPlaying = mc.isPlaying,
+            isPlaying = effectivePlaying,
             positionMs = pos,
             durationMs = duration,
             force = true
@@ -759,11 +775,17 @@ class PlaybackControllerManager(
     }
 
     private var lastAbSeekAtMs = 0L
+    private var lastWidgetUpdateElapsedMs = 0L
+    private var lastSessionSaveElapsedMs = 0L
 
     private fun startProgressLoop() {
         progressJob?.cancel()
         progressJob = scope.launch {
+            var lastTickElapsed = android.os.SystemClock.elapsedRealtime()
             while (isActive) {
+                val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                val elapsedDelta = (nowElapsed - lastTickElapsed).coerceIn(20L, 400L)
+                lastTickElapsed = nowElapsed
                 val mc = controller
                 if (mc != null && mc.isPlaying) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
@@ -801,13 +823,12 @@ class PlaybackControllerManager(
                         }
                     }
 
-                    accumulatedListenMs += 250L
+                    accumulatedListenMs += elapsedDelta
                     if (accumulatedListenMs >= 10_000L) {
                         flushListeningTime()
                     }
-                    sessionSaveTick++
-                    if (sessionSaveTick >= 20) {
-                        sessionSaveTick = 0
+                    if (nowElapsed - lastSessionSaveElapsedMs >= 5_000L) {
+                        lastSessionSaveElapsedMs = nowElapsed
                         persistSessionSnapshot()
                     }
 
@@ -815,15 +836,18 @@ class PlaybackControllerManager(
                     if (prevProg.positionMs != pos || prevProg.durationMs != duration) {
                         _progress.value = PlaybackProgress(positionMs = pos, durationMs = duration)
                     }
-                    updateWidgetForTrack(
-                        track = stateSnap.currentTrack,
-                        isPlaying = true,
-                        positionMs = pos,
-                        durationMs = duration,
-                        force = false
-                    )
+                    if (nowElapsed - lastWidgetUpdateElapsedMs >= 900L) {
+                        lastWidgetUpdateElapsedMs = nowElapsed
+                        updateWidgetForTrack(
+                            track = stateSnap.currentTrack,
+                            isPlaying = true,
+                            positionMs = pos,
+                            durationMs = duration,
+                            force = false
+                        )
+                    }
                 }
-                delay(250L)
+                delay(90L)
             }
         }
     }

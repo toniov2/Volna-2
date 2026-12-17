@@ -37,20 +37,42 @@ interface SpotifyWebApi {
     @GET("v1/me/tracks")
     suspend fun getSavedTracks(
         @Header("Authorization") bearerToken: String,
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0
+    ): SpotifySavedTracksResponse
+
+    @GET("v1/me/top/tracks")
+    suspend fun getTopTracks(
+        @Header("Authorization") bearerToken: String,
+        @Query("limit") limit: Int = 30,
+        @Query("time_range") timeRange: String = "short_term"
+    ): SpotifyTopTracksResponse
+
+    @GET("v1/me/player/recently-played")
+    suspend fun getRecentlyPlayedTracks(
+        @Header("Authorization") bearerToken: String,
         @Query("limit") limit: Int = 30
     ): SpotifySavedTracksResponse
 
     @GET("v1/me/playlists")
     suspend fun getUserPlaylists(
         @Header("Authorization") bearerToken: String,
-        @Query("limit") limit: Int = 20
+        @Query("limit") limit: Int = 25,
+        @Query("offset") offset: Int = 0
     ): SpotifyPlaylistsResponse
+
+    @GET("v1/playlists/{playlist_id}/items")
+    suspend fun getPlaylistItems(
+        @Header("Authorization") bearerToken: String,
+        @Path("playlist_id") playlistId: String,
+        @Query("limit") limit: Int = 50
+    ): SpotifyPlaylistTracksResponse
 
     @GET("v1/playlists/{playlist_id}/tracks")
     suspend fun getPlaylistTracks(
         @Header("Authorization") bearerToken: String,
         @Path("playlist_id") playlistId: String,
-        @Query("limit") limit: Int = 30
+        @Query("limit") limit: Int = 50
     ): SpotifyPlaylistTracksResponse
 
     @GET("v1/search")

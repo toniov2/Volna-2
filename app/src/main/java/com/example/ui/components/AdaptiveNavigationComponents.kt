@@ -113,11 +113,11 @@ fun FloatingPixelNavPill(
     val animIndicatorXPx by animateFloatAsState(
         targetValue = targetIndicatorXPx,
         animationSpec = if (animationsLevel == "minimal") {
-            tween(120)
+            tween(85)
         } else {
             spring(
-                dampingRatio = 0.76f,
-                stiffness = 420f
+                dampingRatio = 0.80f,
+                stiffness = 660f
             )
         },
         label = "navPillIndicatorXPx"
@@ -125,11 +125,11 @@ fun FloatingPixelNavPill(
     val animIndicatorW by animateDpAsState(
         targetValue = targetIndicatorW,
         animationSpec = if (animationsLevel == "minimal") {
-            tween(120)
+            tween(85)
         } else {
             spring(
-                dampingRatio = 0.80f,
-                stiffness = 420f
+                dampingRatio = 0.82f,
+                stiffness = 660f
             )
         },
         label = "navPillIndicatorW"
@@ -197,7 +197,7 @@ fun FloatingPixelNavPill(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        animationSpec = tween(200),
+                        animationSpec = tween(120),
                         label = "pillTabTint"
                     )
                     val itemHighlightFallback = if (activeSlot == null && selected) {
@@ -258,4 +258,93 @@ fun FloatingPixelNavPill(
         }
     }
 }
+
+@Composable
+fun PixelNavigationRail(
+    items: List<NavTabItem>,
+    currentRoute: String?,
+    animationsLevel: String,
+    tapTickFor: (NavTabKind) -> Int,
+    onNavigate: (Any) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 6.dp,
+        border = BorderStroke(
+            width = 0.8.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+        ),
+        modifier = modifier.testTag("pixel_navigation_rail")
+    ) {
+        androidx.compose.foundation.layout.Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp)
+        ) {
+            items.forEach { item ->
+                val selected = currentRoute == item.qualifiedName
+                val interactionSource = remember { MutableInteractionSource() }
+                val cornerDp = rememberMorphCornerDp(
+                    interactionSource = interactionSource,
+                    idleCorner = 16.dp,
+                    pressedCorner = 10.dp,
+                    selected = selected,
+                    selectedCorner = 22.dp,
+                    label = "railCorner_${item.tabIndex}"
+                )
+                val bgColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    animationSpec = tween(180),
+                    label = "railBg"
+                )
+                val fgColor by animateColorAsState(
+                    targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = tween(180),
+                    label = "railFg"
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .width(72.dp)
+                        .clip(RoundedCornerShape(cornerDp))
+                        .background(bgColor)
+                        .expressivePressBounce(interactionSource, pressedScale = 1.06f)
+                        .minimumInteractiveComponentSize()
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onNavigate(item.routeObj) }
+                        )
+                        .padding(vertical = 10.dp, horizontal = 6.dp)
+                        .testTag("rail_${item.testTag}")
+                ) {
+                    androidx.compose.foundation.layout.Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AnimatedBottomNavIcon(
+                            kind = item.kind,
+                            selected = selected,
+                            tapTick = tapTickFor(item.kind),
+                            tint = fgColor,
+                            animationsLevel = animationsLevel
+                        )
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = fgColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 

@@ -24,6 +24,7 @@ import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.MorphPolygonShape
 import com.example.ui.theme.PolygonShape
 import com.example.widget.VolnaWidgetUpdater
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -462,4 +463,278 @@ class ExampleRobolectricTest {
       db.close()
     }
   }
+
+  @Test
+  fun `app version stays 0_x beta and visualizer settings persist cleanly`() = kotlinx.coroutines.runBlocking {
+    assertTrue("Expected 0.x beta version, got ${BuildConfig.VERSION_NAME}", BuildConfig.VERSION_NAME.startsWith("0."))
+    assertEquals("0.3.2-beta", BuildConfig.VERSION_NAME)
+
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.data.local.PrefsDataStore(context)
+    val defaults = com.example.data.local.VolnaSettingsState()
+    assertTrue(defaults.playerVisualizerEnabled)
+    assertEquals("wave", defaults.playerVisualizerStyle)
+    assertTrue(defaults.motionBlurEnabled)
+
+    prefs.setPlayerVisualizerEnabled(false)
+    prefs.setPlayerVisualizerStyle("aurora")
+    prefs.setMotionBlurEnabled(false)
+
+    val updated = prefs.settingsFlow.first()
+    assertFalse(updated.playerVisualizerEnabled)
+    assertEquals("aurora", updated.playerVisualizerStyle)
+    assertFalse(updated.motionBlurEnabled)
+
+    val ru = resolveAppStrings("ru")
+    val en = resolveAppStrings("en")
+    assertTrue(ru.settingsVisualizerTitle.isNotBlank())
+    assertTrue(en.settingsMotionBlurTitle.isNotBlank())
+    assertTrue(ru.onboardingSpotifyGuideTitle.isNotBlank())
+    assertTrue(en.storageCoverCacheLabel.isNotBlank())
+  }
+
+  @Test
+  fun `new expressive living polygons render valid outlines`() {
+    val density = Density(1f)
+    val shapes = listOf(
+      ExpressivePolygons.SoftWave8,
+      ExpressivePolygons.Lotus10,
+      ExpressivePolygons.RibbonOval,
+      ExpressivePolygons.SoftOctagon,
+      ExpressivePolygons.RippleBurst,
+      ExpressivePolygons.SunnyBurst
+    )
+    shapes.forEach { polygon ->
+      val outline = PolygonShape(polygon).createOutline(Size(140f, 140f), LayoutDirection.Ltr, density)
+      assertTrue("Expected Outline.Generic for expressive polygon", outline is Outline.Generic)
+    }
+  }
+
+  @Test
+  fun `storage breakdown sums accurately and clears cover cache`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val repo = com.example.data.MusicRepository.getInstance(context)
+    val coverDir = java.io.File(context.cacheDir, "coil_cache").apply { mkdirs() }
+    val dummyCover = java.io.File(coverDir, "test_cover.bin")
+    dummyCover.writeBytes(ByteArray(2048) { 1 })
+
+    val before = repo.getStorageBreakdown()
+    assertTrue("Expected cover cache bytes >= 2048", before.coverCacheBytes >= 2048L)
+    assertEquals(
+      before.offlineAudioBytes + before.bundledAudioBytes + before.coverCacheBytes + before.databaseBytes,
+      before.totalBytes
+    )
+
+    val freed = repo.clearCoverArtCache()
+    assertTrue("Expected freed bytes >= 2048", freed >= 2048L)
+    assertFalse(dummyCover.exists())
+  }
+
+  @Test
+  fun `bass boost and 3d spatial preserve strength when toggled off and back on`() {
+    AudioEffectsManager.setEnabled(true)
+    AudioEffectsManager.setBassBoost(750)
+    assertEquals(750, AudioEffectsManager.state.value.bassBoostStrength)
+    assertTrue(AudioEffectsManager.state.value.bassBoostEnabled)
+
+    AudioEffectsManager.setBassBoostEnabled(false)
+    assertFalse(AudioEffectsManager.state.value.bassBoostEnabled)
+    assertEquals(750, AudioEffectsManager.state.value.bassBoostStrength)
+
+    AudioEffectsManager.setBassBoostEnabled(true)
+    assertTrue(AudioEffectsManager.state.value.bassBoostEnabled)
+    assertEquals(750, AudioEffectsManager.state.value.bassBoostStrength)
+
+    AudioEffectsManager.setVirtualizerStrength(680)
+    assertTrue(AudioEffectsManager.state.value.virtualizerEnabled)
+    assertEquals(680, AudioEffectsManager.state.value.virtualizerStrength)
+
+    AudioEffectsManager.setVirtualizerEnabled(false)
+    assertFalse(AudioEffectsManager.state.value.virtualizerEnabled)
+    assertEquals(680, AudioEffectsManager.state.value.virtualizerStrength)
+
+    AudioEffectsManager.setVirtualizerEnabled(true)
+    assertTrue(AudioEffectsManager.state.value.virtualizerEnabled)
+    assertEquals(680, AudioEffectsManager.state.value.virtualizerStrength)
+  }
+
+  @Test
+  fun `custom profile name avatar and eq effects persist across reads`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.data.local.PrefsDataStore(context)
+
+    prefs.setCustomProfileName("Артём Волна")
+    prefs.setCustomProfileAvatarUri("file:///data/user/0/com.example/files/profile_avatar/avatar_1.jpg")
+    prefs.saveAudioEffectsPrefs(
+      eqEnabled = true,
+      presetName = com.example.player.EqPreset.BASS_BOOST.name,
+      bassStrength = 640,
+      loudnessEnabled = true,
+      loudnessGainMb = 450,
+      virtualizerEnabled = false,
+      virtualizerStrength = 520,
+      bassBoostEnabled = false,
+      bandLevelsMillibels = listOf(300, 150, 0, -100, 400)
+    )
+
+    val saved = prefs.settingsFlow.first()
+    assertEquals("Артём Волна", saved.userCustomName)
+    assertEquals("file:///data/user/0/com.example/files/profile_avatar/avatar_1.jpg", saved.userCustomAvatarUri)
+    assertFalse(saved.bassBoostEnabled)
+    assertEquals(640, saved.bassBoostStrength)
+    assertFalse(saved.virtualizerEnabled)
+    assertEquals(520, saved.virtualizerStrength)
+    assertEquals(listOf(300, 150, 0, -100, 400), saved.eqBandLevelsMillibels)
+  }
+
+  @Test
+  fun `search query matcher handles bilingual genres hi-res formats and yo normalization`() {
+    val track = Track(
+      id = "t_search",
+      title = "Тёплая Акустика",
+      artist = "Морской Ветер",
+      album = "Берег",
+      durationMs = 210_000L,
+      sourceType = TrackSource.BUNDLED,
+      audioFormat = "FLAC • 352 kbps",
+      genreTag = "Акустика • Чиллаут",
+      lyrics = "Тихий прибой на рассвете"
+    )
+    assertTrue(com.example.ui.matchesTrackQuery(track, "акустика"))
+    assertTrue(com.example.ui.matchesTrackQuery(track, "acoustic"))
+    assertTrue(com.example.ui.matchesTrackQuery(track, "chill"))
+    assertTrue(com.example.ui.matchesTrackQuery(track, "lossless"))
+    assertTrue(com.example.ui.matchesTrackQuery(track, "теплая прибой"))
+    assertFalse(com.example.ui.matchesTrackQuery(track, "метал рок"))
+  }
+
+  @Test
+  fun `spotify dto resolvedTrack supports both track and item keys`() {
+    val trackPayload = com.example.data.remote.SpotifyTrackDto(
+      id = "sp1",
+      name = "Wave Crest",
+      durationMs = 195_000L
+    )
+    val itemPayload = com.example.data.remote.SpotifyTrackDto(
+      id = "sp2",
+      name = "Deep Tide",
+      durationMs = 205_000L
+    )
+    assertEquals(
+      "sp1",
+      com.example.data.remote.SpotifySavedTrackItemDto(track = trackPayload, item = null).resolvedTrack()?.id
+    )
+    assertEquals(
+      "sp2",
+      com.example.data.remote.SpotifySavedTrackItemDto(track = null, item = itemPayload).resolvedTrack()?.id
+    )
+    assertEquals(
+      null,
+      com.example.data.remote.SpotifySavedTrackItemDto(
+        track = com.example.data.remote.SpotifyTrackDto(id = "", name = "")
+      ).resolvedTrack()
+    )
+  }
+
+  @Test
+  fun `spotify pkce uri includes show_dialog when requested and classifies 403 errors`() {
+    val uriWithDialog = com.example.data.remote.SpotifyPkceHelper.buildAuthorizeUri(
+      verifier = "test_verifier_0987654321",
+      state = "state_xyz",
+      clientIdOverride = "cid_999",
+      showDialog = true
+    )
+    assertEquals("true", uriWithDialog?.getQueryParameter("show_dialog"))
+
+    val devModeMsgRu = com.example.data.classifySpotifyHttpError(
+      code = 403,
+      errorBody = "User not registered in the Developer Dashboard",
+      isEnglish = false
+    )
+    assertTrue(devModeMsgRu.contains("User Management"))
+
+    val devModeMsgEn = com.example.data.classifySpotifyHttpError(
+      code = 403,
+      errorBody = "",
+      isEnglish = true
+    )
+    assertTrue(devModeMsgEn.contains("403") && devModeMsgEn.contains("User Management"))
+
+    val scopeMsgEn = com.example.data.classifySpotifyHttpError(
+      code = 403,
+      errorBody = "Insufficient client scope",
+      isEnglish = true
+    )
+    assertTrue(scopeMsgEn.contains("permissions", ignoreCase = true))
+
+    val authMsgRu = com.example.data.classifySpotifyHttpError(
+      code = 401,
+      errorBody = "The access token expired",
+      isEnglish = false
+    )
+    assertTrue(authMsgRu.contains("401"))
+  }
+
+  @Test
+  fun `onboarding completion persists once across reads`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.data.local.PrefsDataStore(context)
+    prefs.setHasCompletedOnboarding(false)
+    assertFalse(prefs.settingsFlow.first().hasCompletedOnboarding)
+    prefs.setHasCompletedOnboarding(true)
+    assertTrue(prefs.settingsFlow.first().hasCompletedOnboarding)
+  }
+
+  @Test
+  fun `expanded expressive polygons build valid outlines and morphs`() {
+    val density = Density(1f)
+    val polygons = listOf(
+      ExpressivePolygons.Pinwheel8,
+      ExpressivePolygons.SoftLeaf,
+      ExpressivePolygons.PixelBurst,
+      ExpressivePolygons.RoundedPentagon,
+      ExpressivePolygons.Clover8
+    )
+    polygons.forEach { poly ->
+      val outline = PolygonShape(poly).createOutline(Size(108f, 108f), LayoutDirection.Ltr, density)
+      assertTrue(outline is Outline.Generic)
+      val morph = Morph(ExpressivePolygons.SoftCircle, poly)
+      val morphed = MorphPolygonShape(morph, 0.5f).createOutline(Size(96f, 96f), LayoutDirection.Ltr, density)
+      assertTrue(morphed is Outline.Generic)
+    }
+  }
+
+  @Test
+  fun `wikipedia parser extracts primary artist filters disambiguation and parses summaries`() {
+    val parser = com.example.data.remote.WikipediaResponseParser
+    assertEquals("Kanye West", parser.extractPrimaryArtist("Kanye West, Lil Wayne feat. Dwele"))
+    assertTrue(parser.isQueryableArtist("Kanye West"))
+    assertFalse(parser.isQueryableArtist("Unknown Artist"))
+    assertFalse(parser.isQueryableArtist("Неизвестный"))
+
+    val disambig = """{"type":"disambiguation","title":"Graduation","extract":"Graduation may refer to multiple topics."}"""
+    assertEquals(null, parser.parseSummaryJson(disambig, "en"))
+
+    val validJson = """
+      {
+        "type": "standard",
+        "title": "Daft Punk",
+        "description": "French electronic music duo",
+        "extract": "Daft Punk were a French electronic music duo formed in 1993 in Paris.",
+        "thumbnail": { "source": "https://upload.wikimedia.org/thumb.jpg" },
+        "content_urls": { "mobile": { "page": "https://en.m.wikipedia.org/wiki/Daft_Punk" } }
+      }
+    """.trimIndent()
+    val info = parser.parseSummaryJson(validJson, "en")
+    assertNotNull(info)
+    assertEquals("Daft Punk", info?.title)
+    assertEquals("French electronic music duo", info?.description)
+    assertEquals("https://upload.wikimedia.org/thumb.jpg", info?.thumbnailUrl)
+    assertEquals("https://en.m.wikipedia.org/wiki/Daft_Punk", info?.pageUrl)
+
+    val searchJson = """{"query":{"search":[{"title":"Daft Punk"},{"title":"Discovery (Daft Punk album)"}]}}"""
+    assertEquals(listOf("Daft Punk", "Discovery (Daft Punk album)"), parser.parseSearchTitles(searchJson))
+  }
 }
+
+

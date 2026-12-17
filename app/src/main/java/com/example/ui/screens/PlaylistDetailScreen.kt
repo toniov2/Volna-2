@@ -75,15 +75,17 @@ import com.example.data.model.Playlist
 import com.example.data.model.Track
 import com.example.ui.components.BlurredArtworkBackdrop
 import com.example.ui.components.ExpressiveShapeIconButton
-import com.example.ui.components.LocalBottomOverlayPadding
+import com.example.ui.components.LocalSubScreenBottomPadding
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
 import com.example.ui.components.VolnaConfirmDialog
 import com.example.ui.components.VolnaPixelDialog
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.components.formatDuration
+import com.example.ui.components.rememberMorphCornerDp
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
+import com.example.ui.theme.VolnaMotion
 import com.example.ui.theme.rememberArtworkPalette
 import kotlinx.coroutines.launch
 
@@ -116,7 +118,7 @@ fun PlaylistDetailScreen(
     coverZoomOnPause: Boolean = true
 ) {
     val strings = rememberAppStrings()
-    val bottomOverlayPadding = LocalBottomOverlayPadding.current
+    val bottomOverlayPadding = LocalSubScreenBottomPadding.current
     BackHandler { onBack() }
 
     if (playlist == null) {
@@ -238,12 +240,16 @@ fun PlaylistDetailScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 if (playlistTracks.isNotEmpty()) {
+                                    val selectInteraction = remember { MutableInteractionSource() }
                                     FilledTonalIconButton(
                                         onClick = {
                                             selectionMode = !selectionMode
                                             if (!selectionMode) selectedIds = emptySet()
                                         },
-                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                        interactionSource = selectInteraction,
+                                        modifier = Modifier
+                                            .expressivePressBounce(selectInteraction, pressedScale = 1.09f)
+                                            .minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             imageVector = if (selectionMode) Icons.Filled.Close else Icons.Filled.Checklist,
@@ -252,9 +258,13 @@ fun PlaylistDetailScreen(
                                     }
                                 }
                                 if (isEditable) {
+                                    val editInteraction = remember { MutableInteractionSource() }
                                     FilledTonalIconButton(
                                         onClick = { showEditDialog = true },
-                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                        interactionSource = editInteraction,
+                                        modifier = Modifier
+                                            .expressivePressBounce(editInteraction, pressedScale = 1.09f)
+                                            .minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.Edit,
@@ -263,9 +273,13 @@ fun PlaylistDetailScreen(
                                     }
                                 }
                                 if (playlist.id.startsWith("pl_user_")) {
+                                    val deleteInteraction = remember { MutableInteractionSource() }
                                     FilledTonalIconButton(
                                         onClick = { showDeleteConfirm = true },
-                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                        interactionSource = deleteInteraction,
+                                        modifier = Modifier
+                                            .expressivePressBounce(deleteInteraction, pressedScale = 1.09f)
+                                            .minimumInteractiveComponentSize()
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.DeleteOutline,
@@ -338,28 +352,36 @@ fun PlaylistDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            val playInteraction = remember { MutableInteractionSource() }
+                            val playCorner = rememberMorphCornerDp(playInteraction, 22.dp, 12.dp, label = "plPlayCorner")
                             Button(
                                 onClick = { onPlayAll(playlistTracks, false) },
                                 enabled = playlistTracks.isNotEmpty(),
-                                shape = RoundedCornerShape(22.dp),
+                                interactionSource = playInteraction,
+                                shape = RoundedCornerShape(playCorner),
                                 contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier
                                     .weight(1.22f)
                                     .height(48.dp)
+                                    .expressivePressBounce(playInteraction)
                                     .testTag("playlist_listen_button")
                             ) {
                                 Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(strings.listenBtn, maxLines = 1, softWrap = false)
                             }
+                            val mixInteraction = remember { MutableInteractionSource() }
+                            val mixCorner = rememberMorphCornerDp(mixInteraction, 18.dp, 10.dp, label = "plMixCorner")
                             FilledTonalButton(
                                 onClick = { onPlayAll(playlistTracks, true) },
                                 enabled = playlistTracks.isNotEmpty(),
-                                shape = RoundedCornerShape(18.dp),
+                                interactionSource = mixInteraction,
+                                shape = RoundedCornerShape(mixCorner),
                                 contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
+                                    .expressivePressBounce(mixInteraction)
                                     .testTag("playlist_mix_button")
                             ) {
                                 Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -375,10 +397,7 @@ fun PlaylistDetailScreen(
                                         scope.launch {
                                             addAngle.animateTo(
                                                 targetValue = addAngle.value + 90f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
+                                                animationSpec = VolnaMotion.IconTiltSpring
                                             )
                                         }
                                         showAddTracksDialog = true
@@ -397,11 +416,14 @@ fun PlaylistDetailScreen(
                                     )
                                 }
                             }
+                            val dlInteraction = remember { MutableInteractionSource() }
                             FilledTonalIconButton(
                                 onClick = { onDownloadAll(playlist.id) },
                                 enabled = playlistTracks.isNotEmpty(),
+                                interactionSource = dlInteraction,
                                 modifier = Modifier
                                     .size(48.dp)
+                                    .expressivePressBounce(dlInteraction, pressedScale = 1.07f)
                                     .minimumInteractiveComponentSize()
                             ) {
                                 Icon(

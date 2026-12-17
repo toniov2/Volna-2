@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.PlaybackProgress
 import com.example.data.model.PlaybackUiState
+import com.example.player.AudioMeterSnapshot
 import com.example.player.LrcParser
 import com.example.ui.components.CompactPlayingBars
 import com.example.ui.components.PlayPauseMorphIcon
@@ -83,6 +85,7 @@ import com.example.ui.components.TrackArtwork
 import com.example.ui.components.WavyProgressSeekBar
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.components.formatDuration
+import com.example.ui.components.rememberMorphCornerDp
 import com.example.ui.i18n.rememberAppStrings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -106,6 +109,10 @@ fun SyncedLyricsView(
     },
     fontScale: Float = 1.0f,
     centerAligned: Boolean = false,
+    visualizerEnabled: Boolean = false,
+    visualizerStyle: String = "wave",
+    audioMeter: AudioMeterSnapshot = AudioMeterSnapshot(),
+    audioMeterFlow: StateFlow<AudioMeterSnapshot>? = null,
     isSearchingOnline: Boolean = false,
     onFindOnlineLyrics: (manual: Boolean) -> Unit = {}
 ) {
@@ -140,20 +147,24 @@ fun SyncedLyricsView(
     val coroutineScope = rememberCoroutineScope()
     LaunchedEffect(activeLineIdx, useSyncedMode) {
         if (useSyncedMode && activeLineIdx >= 0 && activeLineIdx < parsed.lines.size && !listState.isScrollInProgress) {
-            val targetIndex = (activeLineIdx - 2).coerceAtLeast(0)
-            listState.animateScrollToItem(targetIndex)
+            val vh = listState.layoutInfo.viewportSize.height
+            val centerOffset = if (vh > 0) -(vh / 3) else 0
+            listState.animateScrollToItem(activeLineIdx, scrollOffset = centerOffset)
         }
     }
     val userScrolledAway by remember(activeLineIdx, useSyncedMode) {
         derivedStateOf {
             if (!useSyncedMode || activeLineIdx < 0) false
-            else kotlin.math.abs(listState.firstVisibleItemIndex - (activeLineIdx - 2).coerceAtLeast(0)) >= 3
+            else {
+                val visibleIndices = listState.layoutInfo.visibleItemsInfo.map { it.index }
+                visibleIndices.isNotEmpty() && activeLineIdx !in visibleIndices
+            }
         }
     }
 
     val showChrome = !immersiveActive || chromeVisible
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .clickable(
@@ -166,6 +177,283 @@ fun SyncedLyricsView(
             }
             .testTag("synced_lyrics_view")
     ) {
+        val isWideStudio = maxWidth >= 740.dp && maxWidth > maxHeight
+        if (isWideStudio) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(0.38f)
+                        .fillMaxSize()
+                        .padding(vertical = 8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(0.9.dp, accentColor.copy(alpha = 0.28f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                LyricsModePillChip(
+                                    label = strings.lyricsModeSynced,
+                                    selected = useSyncedMode && parsed.isSynced,
+                                    enabled = parsed.isSynced,
+                                    onClick = { if (parsed.isSynced) useSyncedMode = true }
+                                )
+                                LyricsModePillChip(
+                                    label = strings.lyricsModeStatic,
+                                    selected = !useSyncedMode || !parsed.isSynced,
+                                    enabled = true,
+                                    onClick = { useSyncedMode = false }
+                                )
+                            }
+                        }
+                        val closeInt = remember { MutableInteractionSource() }
+                        val closeCorner = rememberMorphCornerDp(closeInt, idleCorner = 24.dp, pressedCorner = 12.dp)
+                        FilledTonalIconButton(
+                            onClick = onClose,
+                            interactionSource = closeInt,
+                            shape = RoundedCornerShape(closeCorner),
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .expressivePressBounce(closeInt, pressedScale = 1.09f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("lyrics_close_button")
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = strings.closeBtn, modifier = Modifier.size(20.dp))
+                        }
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        TrackArtwork(
+                            artworkResName = track.artworkResName,
+                            artworkUrl = track.artworkUrl,
+                            contentDescription = track.title,
+                            shape = RoundedCornerShape(24.dp),
+                            maxDecodeSizePx = 560,
+                            modifier = Modifier.size(180.dp)
+                        )
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalIconButton(
+                                onClick = { onFindOnlineLyrics(true) },
+                                enabled = !isSearchingOnline,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                if (isSearchingOnline) {
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                } else {
+                                    Icon(Icons.Filled.Search, contentDescription = strings.lyricsFindOnlineBtn)
+                                }
+                            }
+                            FilledTonalIconButton(
+                                onClick = onEditLyrics,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = strings.lyricsEditBtn)
+                            }
+                        }
+                    }
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        LyricsSeekSection(
+                            progressFlow = progressFlow,
+                            isPlaying = playbackState.isPlaying,
+                            fallbackDurationMs = playbackState.durationMs,
+                            animationsLevel = animationsLevel,
+                            accentColor = accentColor,
+                            visualizerEnabled = visualizerEnabled,
+                            visualizerStyle = visualizerStyle,
+                            audioMeter = audioMeter,
+                            audioMeterFlow = audioMeterFlow,
+                            onSeekTo = onSeekTo
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val prevInt = remember { MutableInteractionSource() }
+                            Surface(
+                                onClick = onSkipPrevious,
+                                interactionSource = prevInt,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .expressivePressBounce(prevInt, 1.07f)
+                                    .minimumInteractiveComponentSize()
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.SkipPrevious, contentDescription = strings.prevTrackCd)
+                                }
+                            }
+                            val playInt = remember { MutableInteractionSource() }
+                            val widePlayCorner = rememberMorphCornerDp(
+                                playInt,
+                                idleCorner = if (playbackState.isPlaying) 18.dp else 28.dp,
+                                pressedCorner = 14.dp
+                            )
+                            Surface(
+                                onClick = onTogglePlayPause,
+                                interactionSource = playInt,
+                                shape = RoundedCornerShape(widePlayCorner),
+                                color = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier
+                                    .size(width = 88.dp, height = 54.dp)
+                                    .expressivePressBounce(playInt, 1.06f)
+                                    .minimumInteractiveComponentSize()
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    PlayPauseMorphIcon(
+                                        isPlaying = playbackState.isPlaying,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        size = 28.dp,
+                                        contentDescription = if (playbackState.isPlaying) strings.pauseCd else strings.playCd
+                                    )
+                                }
+                            }
+                            val nextInt = remember { MutableInteractionSource() }
+                            Surface(
+                                onClick = onSkipNext,
+                                interactionSource = nextInt,
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .expressivePressBounce(nextInt, 1.07f)
+                                    .minimumInteractiveComponentSize()
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.SkipNext, contentDescription = strings.nextTrackCd)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(0.62f)
+                        .fillMaxSize()
+                ) {
+                    if (parsed.lines.isEmpty()) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(Icons.Filled.Album, contentDescription = null, tint = accentColor.copy(alpha = 0.8f), modifier = Modifier.size(48.dp))
+                            Text(
+                                text = if (isSearchingOnline) strings.lyricsSearchingOnline else strings.lyricsUnavailable,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    } else {
+                        val safeScale = fontScale.coerceIn(0.82f, 1.25f)
+                        val alignMode = if (centerAligned) TextAlign.Center else TextAlign.Start
+                        val activeStyle = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = (MaterialTheme.typography.headlineMedium.fontSize.value * safeScale).sp,
+                            lineHeight = (MaterialTheme.typography.headlineMedium.lineHeight.value * safeScale).sp
+                        )
+                        val inactiveStyle = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = (MaterialTheme.typography.titleLarge.fontSize.value * safeScale).sp,
+                            lineHeight = (MaterialTheme.typography.titleLarge.lineHeight.value * safeScale).sp
+                        )
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(vertical = 48.dp, horizontal = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            itemsIndexed(parsed.lines, key = { idx, line -> "${idx}_${line.timestampMs}" }) { idx, line ->
+                                val isCurrent = useSyncedMode && idx == activeLineIdx
+                                val isPast = useSyncedMode && activeLineIdx >= 0 && idx < activeLineIdx
+                                val animatedScale by animateFloatAsState(
+                                    targetValue = if (animationsLevel == "minimal") 1f else if (isCurrent) 1.07f else 0.96f,
+                                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
+                                    label = "wideLrcScale"
+                                )
+                                val animatedAlpha by animateFloatAsState(
+                                    targetValue = when {
+                                        !useSyncedMode -> 1f
+                                        isCurrent -> 1f
+                                        isPast -> 0.44f
+                                        else -> 0.62f
+                                    },
+                                    animationSpec = tween(240),
+                                    label = "wideLrcAlpha"
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(if (isCurrent) accentColor.copy(alpha = 0.12f) else Color.Transparent)
+                                        .clickable(enabled = line.hasTimestamp) { onSeekTo(line.timestampMs) }
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                        .graphicsLayer {
+                                            transformOrigin = TransformOrigin(if (centerAligned) 0.5f else 0f, 0.5f)
+                                            scaleX = animatedScale
+                                            scaleY = animatedScale
+                                            alpha = animatedAlpha
+                                        }
+                                ) {
+                                    Text(
+                                        text = line.text,
+                                        style = if (isCurrent) activeStyle else inactiveStyle,
+                                        fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Medium,
+                                        color = if (isCurrent || !useSyncedMode) {
+                                            if (isCurrent) accentColor else MaterialTheme.colorScheme.onBackground
+                                        } else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = alignMode,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return@BoxWithConstraints
+        }
         Column(modifier = Modifier.fillMaxSize()) {
             // Top bar: Floating Pixel track pill + Edit / Immersive / Close actions
             AnimatedVisibility(
@@ -185,13 +473,16 @@ fun SyncedLyricsView(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val trackPillInt = remember { MutableInteractionSource() }
                         Surface(
                             onClick = onClose,
+                            interactionSource = trackPillInt,
                             shape = RoundedCornerShape(26.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(0.9.dp, accentColor.copy(alpha = 0.28f)),
                             modifier = Modifier
                                 .weight(1f)
+                                .expressivePressBounce(trackPillInt, pressedScale = 1.03f)
                                 .minimumInteractiveComponentSize()
                         ) {
                             Row(
@@ -236,14 +527,17 @@ fun SyncedLyricsView(
                             }
                         }
 
+                        val closeInt = remember { MutableInteractionSource() }
                         FilledTonalIconButton(
                             onClick = onClose,
+                            interactionSource = closeInt,
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
                             modifier = Modifier
                                 .size(48.dp)
+                                .expressivePressBounce(closeInt, pressedScale = 1.09f)
                                 .minimumInteractiveComponentSize()
                                 .testTag("lyrics_close_button")
                         ) {
@@ -477,25 +771,38 @@ fun SyncedLyricsView(
                             contentType = { _, _ -> "lyric_line" }
                         ) { idx, line ->
                             val isCurrent = useSyncedMode && idx == activeLineIdx
+                            val isNear = useSyncedMode && activeLineIdx >= 0 && kotlin.math.abs(idx - activeLineIdx) == 1
                             val isPast = useSyncedMode && activeLineIdx >= 0 && idx < activeLineIdx
                             val targetScale = when {
-                                isCurrent -> 1.05f
-                                useSyncedMode -> 0.96f
+                                isCurrent -> 1.06f
+                                isNear -> 0.99f
+                                useSyncedMode -> 0.95f
                                 else -> 1f
                             }
                             val animatedScale by animateFloatAsState(
                                 targetValue = if (animationsLevel == "minimal") 1f else targetScale,
-                                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f),
                                 label = "lrcLineScale"
+                            )
+                            val targetAlpha = when {
+                                !useSyncedMode -> 1f
+                                isCurrent -> 1f
+                                isNear -> 0.74f
+                                isPast -> 0.42f
+                                else -> 0.58f
+                            }
+                            val animatedAlpha by animateFloatAsState(
+                                targetValue = targetAlpha,
+                                animationSpec = tween(280),
+                                label = "lrcLineAlpha"
                             )
                             val animatedColor by animateColorAsState(
                                 targetValue = when {
                                     !useSyncedMode -> MaterialTheme.colorScheme.onBackground
                                     isCurrent -> accentColor
-                                    isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f)
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.76f)
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                animationSpec = tween(220),
+                                animationSpec = tween(280),
                                 label = "lrcLineColor"
                             )
 
@@ -504,28 +811,32 @@ fun SyncedLyricsView(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(lineClipShape)
+                                    .background(
+                                        if (isCurrent) accentColor.copy(alpha = 0.11f) else Color.Transparent
+                                    )
                                     .clickable(enabled = line.hasTimestamp) {
                                         onSeekTo(line.timestampMs)
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
                                     .graphicsLayer {
                                         transformOrigin = TransformOrigin(if (centerAligned) 0.5f else 0f, 0.5f)
                                         scaleX = animatedScale
                                         scaleY = animatedScale
+                                        alpha = animatedAlpha
                                     }
                             ) {
                                 if (isCurrent && line.hasTimestamp) {
                                     Text(
                                         text = formatDuration(line.timestampMs),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = accentColor.copy(alpha = 0.85f),
+                                        color = accentColor.copy(alpha = 0.92f),
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Text(
                                     text = line.text,
                                     style = if (isCurrent) activeLineStyle else inactiveLineStyle,
-                                    fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.Medium,
                                     color = animatedColor,
                                     textAlign = alignMode,
                                     modifier = Modifier.fillMaxWidth()
@@ -544,8 +855,11 @@ fun SyncedLyricsView(
                     ) {
                         Surface(
                             onClick = {
-                                val target = (activeLineIdx - 2).coerceAtLeast(0)
-                                coroutineScope.launch { listState.animateScrollToItem(target) }
+                                coroutineScope.launch {
+                                    val vh = listState.layoutInfo.viewportSize.height
+                                    val centerOffset = if (vh > 0) -(vh / 3) else 0
+                                    listState.animateScrollToItem(activeLineIdx, scrollOffset = centerOffset)
+                                }
                             },
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.96f),
@@ -596,6 +910,10 @@ fun SyncedLyricsView(
                         fallbackDurationMs = playbackState.durationMs,
                         animationsLevel = animationsLevel,
                         accentColor = accentColor,
+                        visualizerEnabled = visualizerEnabled,
+                        visualizerStyle = visualizerStyle,
+                        audioMeter = audioMeter,
+                        audioMeterFlow = audioMeterFlow,
                         stickMorphSignal = lyricsSeekStickSignal,
                         onSeekTo = onSeekTo
                     )
@@ -677,6 +995,8 @@ private fun LyricsModePillChip(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val corner = rememberMorphCornerDp(interaction, idleCorner = 24.dp, pressedCorner = 12.dp)
     val bg by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
         animationSpec = tween(180),
@@ -690,10 +1010,13 @@ private fun LyricsModePillChip(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = CircleShape,
+        interactionSource = interaction,
+        shape = RoundedCornerShape(corner),
         color = bg,
         contentColor = fg,
-        modifier = Modifier.alpha(if (enabled) 1f else 0.42f)
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.42f)
+            .expressivePressBounce(interaction, pressedScale = 1.06f)
     ) {
         Text(
             text = label,
@@ -713,10 +1036,19 @@ private fun LyricsSeekSection(
     fallbackDurationMs: Long,
     animationsLevel: String,
     accentColor: Color,
+    visualizerEnabled: Boolean = false,
+    visualizerStyle: String = "wave",
+    audioMeter: AudioMeterSnapshot = AudioMeterSnapshot(),
+    audioMeterFlow: StateFlow<AudioMeterSnapshot>? = null,
     stickMorphSignal: Int = 0,
     onSeekTo: (Long) -> Unit
 ) {
     val prog by progressFlow.collectAsStateWithLifecycle()
+    val liveMeter = if (visualizerEnabled && audioMeterFlow != null) {
+        audioMeterFlow.collectAsStateWithLifecycle().value
+    } else {
+        audioMeter
+    }
     val durationMs = prog.durationMs.takeIf { it > 0L } ?: fallbackDurationMs.coerceAtLeast(1L)
     val progress = (prog.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
 
@@ -725,7 +1057,11 @@ private fun LyricsSeekSection(
         isPlaying = isPlaying,
         animationsLevel = animationsLevel,
         totalDurationMs = durationMs,
+        visualizerEnabled = visualizerEnabled,
+        visualizerStyle = visualizerStyle,
+        audioMeter = liveMeter,
         activeColor = accentColor,
+        secondaryColor = MaterialTheme.colorScheme.tertiary,
         trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
         stickMorphSignal = stickMorphSignal,
         onSeekFraction = { frac -> onSeekTo((frac * durationMs).toLong()) }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -28,6 +29,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -75,6 +77,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -123,6 +126,7 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.example.R
@@ -130,19 +134,21 @@ import com.example.data.model.DownloadStatus
 import com.example.data.model.SpotifyAuthState
 import com.example.data.model.Track
 import com.example.data.model.TrackSource
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import com.example.player.AudioMeterSnapshot
 import com.example.player.BluetoothAudioDeviceInfo
 import com.example.player.VolnaStereoDspProcessor
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
+import com.example.ui.theme.MorphPathBuffer
 import com.example.ui.theme.MorphPolygonShape
 import com.example.ui.theme.PolygonShape
+import com.example.ui.theme.VolnaMotion
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -172,20 +178,51 @@ fun formatDuration(ms: Long): String {
     return "%d:%02d".format(min, sec)
 }
 
+private val FilterSelectedShape = RoundedCornerShape(22.dp)
+private val FilterIdleShape = RoundedCornerShape(14.dp)
+
+@Composable
+fun rememberMorphCornerDp(
+    interactionSource: MutableInteractionSource,
+    idleCorner: Dp = 24.dp,
+    pressedCorner: Dp = 12.dp,
+    selected: Boolean = false,
+    selectedCorner: Dp = idleCorner,
+    label: String = "morphCorner"
+): Dp {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val target = when {
+        isPressed -> pressedCorner
+        selected -> selectedCorner
+        else -> idleCorner
+    }
+    val animated by animateDpAsState(
+        targetValue = target,
+        animationSpec = VolnaMotion.ButtonCornerSpring,
+        label = label
+    )
+    return animated
+}
+
 @Composable
 fun Modifier.expressivePressBounce(
     interactionSource: MutableInteractionSource,
-    pressedScale: Float = 1.045f
+    pressedScale: Float = 1.07f
 ): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleXState = animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.48f, stiffness = Spring.StiffnessMediumLow),
-        label = "pressBounce"
+        animationSpec = VolnaMotion.ButtonScaleSpring,
+        label = "pressBounceX"
+    )
+    val scaleYState = animateFloatAsState(
+        targetValue = if (isPressed) (pressedScale * 0.94f) else 1f,
+        animationSpec = VolnaMotion.ButtonScaleSpring,
+        label = "pressBounceY"
     )
     return this.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
+        scaleX = scaleXState.value
+        scaleY = scaleYState.value
     }
 }
 
@@ -205,9 +242,9 @@ fun AnimatedBottomNavIcon(
     val bounceAnim = remember { Animatable(0f) }
     var wasSelected by remember { mutableStateOf(selected) }
     var lastTapTick by remember { mutableIntStateOf(tapTick) }
-    val fillProgress by animateFloatAsState(
+    val fillProgressState = animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 640f),
         label = "navFill"
     )
 
@@ -229,11 +266,12 @@ fun AnimatedBottomNavIcon(
         }
     }
 
-    val pulse = bounceAnim.value
     val housePath = remember { Path() }
     val roofPath = remember { Path() }
 
     Canvas(modifier = modifier.size(26.dp)) {
+        val pulse = bounceAnim.value
+        val fillProgress = fillProgressState.value
         val w = size.width
         val h = size.height
         val strokeW = 2.dp.toPx()
@@ -421,6 +459,10 @@ fun TrackArtwork(
         ImageRequest.Builder(context)
             .data(activeData)
             .precision(Precision.INEXACT)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .networkCachePolicy(CachePolicy.ENABLED)
+            .allowHardware(true)
             .apply {
                 if (maxDecodeSizePx > 0) {
                     size(maxDecodeSizePx)
@@ -517,10 +559,14 @@ fun AccountAvatarButton(
     authState: SpotifyAuthState,
     offlineOnlyMode: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    customDisplayName: String = "",
+    customAvatarUri: String? = null,
+    animationsLevel: String = "expressive"
 ) {
     val strings = rememberAppStrings()
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
     val statusColor by animateColorAsState(
         targetValue = when {
             offlineOnlyMode -> MaterialTheme.colorScheme.outline
@@ -530,52 +576,84 @@ fun AccountAvatarButton(
         animationSpec = tween(260),
         label = "avatarStatusColor"
     )
+    val haloMorph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Cookie8) }
+    val haloBuffer = remember { MorphPathBuffer() }
+    val haloProgressState = animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = if (animationsLevel == "minimal") 0.85f else 0.40f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "avatarHaloMorph"
+    )
+    val haloRotState = animateFloatAsState(
+        targetValue = if (isPressed) 28f else 0f,
+        animationSpec = spring(dampingRatio = 0.44f, stiffness = Spring.StiffnessMediumLow),
+        label = "avatarHaloRot"
+    )
+    val containerColor = MaterialTheme.colorScheme.primaryContainer
+    val ringColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+
+    val effectiveAvatar = customAvatarUri?.takeIf { it.isNotBlank() } ?: authState.userAvatarUrl
+    val effectiveName = customDisplayName.ifBlank { authState.userDisplayName.orEmpty() }
 
     Box(
         modifier = modifier
-            .expressivePressBounce(interactionSource, pressedScale = 1.07f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.09f)
             .size(48.dp)
             .minimumInteractiveComponentSize()
     ) {
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(42.dp)
+                .size(44.dp)
                 .align(Alignment.Center)
+                .drawBehind {
+                    val path = haloBuffer.build(
+                        morph = haloMorph,
+                        progress = haloProgressState.value,
+                        width = size.width,
+                        height = size.height,
+                        rotationDegrees = haloRotState.value
+                    )
+                    drawPath(path = path, color = containerColor)
+                    drawPath(
+                        path = path,
+                        color = ringColor,
+                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
+                    onClick = onClick
+                )
         ) {
-            Surface(
-                onClick = onClick,
-                interactionSource = interactionSource,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    if (!authState.userAvatarUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = authState.userAvatarUrl,
-                            contentDescription = strings.accountMenuTitle,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        val initial = authState.userDisplayName?.firstOrNull()?.uppercaseChar()
-                        if (initial != null) {
-                            Text(
-                                text = initial.toString(),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Filled.Person,
-                                contentDescription = strings.accountMenuTitle,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
+            if (!effectiveAvatar.isNullOrBlank()) {
+                AsyncImage(
+                    model = effectiveAvatar,
+                    contentDescription = strings.accountMenuTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                )
+            } else {
+                val initial = effectiveName.firstOrNull()?.uppercaseChar()
+                if (initial != null) {
+                    Text(
+                        text = initial.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Person,
+                        contentDescription = strings.accountMenuTitle,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
             }
 
@@ -593,6 +671,7 @@ fun AccountAvatarButton(
 
 /**
  * Android 17 / Material 3 Expressive morphing Play/Pause button.
+ * Uses Canvas MorphPathBuffer drawing for zero-allocation 120fps morphing.
  * Note: Upright orientation always (zero tilt/rotation on pause per user request).
  */
 @Composable
@@ -612,26 +691,27 @@ fun ExpressivePlayPauseButton(
     val morph = remember {
         Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Squircle)
     }
+    val pathBuffer = remember { MorphPathBuffer() }
 
-    val morphProgress by animateFloatAsState(
+    val morphProgressState = animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.64f,
+            dampingRatio = 0.42f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "playPauseMorph"
     )
 
-    val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 1.07f else if (isPlaying) 1.03f else 1f,
-        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium),
-        label = "playPauseScale"
+    val pressScaleXState = animateFloatAsState(
+        targetValue = if (isPressed) 1.09f else if (isPlaying) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMediumLow),
+        label = "playPauseScaleX"
     )
-
-    val steppedProgress = (morphProgress * 60f).roundToInt() / 60f
-    val shape = remember(steppedProgress) {
-        MorphPolygonShape(morph, steppedProgress)
-    }
+    val pressScaleYState = animateFloatAsState(
+        targetValue = if (isPressed) 1.02f else if (isPlaying) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.38f, stiffness = Spring.StiffnessMediumLow),
+        label = "playPauseScaleY"
+    )
 
     Box(
         contentAlignment = Alignment.Center,
@@ -641,7 +721,7 @@ fun ExpressivePlayPauseButton(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            containerColor.copy(alpha = if (isPlaying) 0.32f else 0.18f),
+                            containerColor.copy(alpha = if (isPlaying) 0.32f else 0.16f),
                             Color.Transparent
                         )
                     ),
@@ -649,33 +729,36 @@ fun ExpressivePlayPauseButton(
                 )
             }
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                scaleX = pressScaleXState.value
+                scaleY = pressScaleYState.value
             }
+            .minimumInteractiveComponentSize()
+            .drawBehind {
+                val path = pathBuffer.build(
+                    morph = morph,
+                    progress = morphProgressState.value,
+                    width = this.size.width,
+                    height = this.size.height
+                )
+                drawPath(path = path, color = containerColor)
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(bounded = false, radius = size * 0.56f),
+                onClick = onClick
+            )
     ) {
-        Surface(
-            onClick = onClick,
-            interactionSource = interactionSource,
-            shape = shape,
-            color = containerColor,
-            contentColor = contentColor,
-            modifier = Modifier
-                .fillMaxSize()
-                .minimumInteractiveComponentSize()
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Crossfade(
-                    targetState = isPlaying,
-                    animationSpec = tween(160),
-                    label = "playPauseIconCrossfade"
-                ) { playing ->
-                    Icon(
-                        imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (playing) strings.pauseCd else strings.playCd,
-                        modifier = Modifier.size(iconSize)
-                    )
-                }
-            }
+        Crossfade(
+            targetState = isPlaying,
+            animationSpec = tween(160),
+            label = "playPauseIconCrossfade"
+        ) { playing ->
+            Icon(
+                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (playing) strings.pauseCd else strings.playCd,
+                tint = contentColor,
+                modifier = Modifier.size(iconSize)
+            )
         }
     }
 }
@@ -698,52 +781,70 @@ fun ExpressiveShapeIconButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val morph = remember(restPolygon, activePolygon) { Morph(restPolygon, activePolygon) }
+    val pathBuffer = remember { MorphPathBuffer() }
 
-    val progress by animateFloatAsState(
+    val progressState = animateFloatAsState(
         targetValue = if (checked || isPressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = VolnaMotion.MorphShapeSpring,
         label = "shapeIconMorph"
     )
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 1.07f else if (checked) 1.04f else 1f,
-        animationSpec = spring(dampingRatio = 0.50f, stiffness = Spring.StiffnessMedium),
-        label = "shapeIconScale"
+    val scaleXState = animateFloatAsState(
+        targetValue = if (isPressed) 1.13f else if (checked) 1.05f else 1f,
+        animationSpec = VolnaMotion.ButtonScaleSpring,
+        label = "shapeIconScaleX"
+    )
+    val scaleYState = animateFloatAsState(
+        targetValue = if (isPressed) 1.03f else if (checked) 1.05f else 1f,
+        animationSpec = VolnaMotion.ButtonScaleSpring,
+        label = "shapeIconScaleY"
+    )
+    val iconTiltState = animateFloatAsState(
+        targetValue = if (isPressed) -9f else 0f,
+        animationSpec = VolnaMotion.IconTiltSpring,
+        label = "shapeIconTilt"
     )
     val bgColor by animateColorAsState(
         targetValue = if (checked) activeContainerColor else containerColor,
-        animationSpec = tween(220),
+        animationSpec = tween(130),
         label = "shapeIconBg"
     )
     val fgColor by animateColorAsState(
         targetValue = if (checked) activeContentColor else contentColor,
-        animationSpec = tween(220),
+        animationSpec = tween(130),
         label = "shapeIconFg"
     )
 
-    val steppedProgress = (progress * 60f).roundToInt() / 60f
-    val shape = remember(morph, steppedProgress) { MorphPolygonShape(morph, steppedProgress) }
-
-    Surface(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        shape = shape,
-        color = bgColor,
-        contentColor = fgColor,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = scaleXState.value
+                scaleY = scaleYState.value
+                rotationZ = iconTiltState.value
             }
             .minimumInteractiveComponentSize()
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(22.dp)
+            .drawBehind {
+                val path = pathBuffer.build(
+                    morph = morph,
+                    progress = progressState.value,
+                    width = this.size.width,
+                    height = this.size.height
+                )
+                drawPath(path = path, color = bgColor)
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(bounded = false, radius = size * 0.58f),
+                onClick = onClick
             )
-        }
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = fgColor,
+            modifier = Modifier.size(22.dp)
+        )
     }
 }
 
@@ -760,13 +861,13 @@ fun ExpressiveShapedButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 1.07f else 1f,
-        animationSpec = spring(dampingRatio = 0.50f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPressed) 1.09f else 1f,
+        animationSpec = VolnaMotion.ButtonScaleSpring,
         label = "shapedBtnScale"
     )
     val tilt by animateFloatAsState(
-        targetValue = if (isPressed) -5f else 0f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (isPressed) -7f else 0f,
+        animationSpec = VolnaMotion.IconTiltSpring,
         label = "shapedBtnTilt"
     )
     val shape = remember(polygon) { PolygonShape(polygon) }
@@ -830,33 +931,61 @@ fun <T> ExpressiveFilterGroup(
             val interactionSource = remember { MutableInteractionSource() }
             val isPressed by interactionSource.collectIsPressedAsState()
 
-            val cornerRadius by animateDpAsState(
-                targetValue = if (isSelected) 22.dp else if (isPressed) 18.dp else 14.dp,
-                animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-                label = "filterRadius"
+            val buttonScaleXState = animateFloatAsState(
+                targetValue = if (isPressed) 1.08f else if (isSelected) 1.03f else 1f,
+                animationSpec = VolnaMotion.ButtonScaleSpring,
+                label = "filterScaleX"
             )
-            val horizontalPadding by animateDpAsState(
-                targetValue = if (isSelected) 18.dp else 15.dp,
-                animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
-                label = "filterPadding"
+            val buttonScaleYState = animateFloatAsState(
+                targetValue = if (isPressed) 0.94f else if (isSelected) 1.03f else 1f,
+                animationSpec = VolnaMotion.ButtonScaleSpring,
+                label = "filterScaleY"
             )
-            val buttonScale by animateFloatAsState(
-                targetValue = if (isPressed) 1.045f else 1f,
-                animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMedium),
-                label = "filterScale"
+            val pillMorph = remember(index) {
+                val targetPoly = when (index % 5) {
+                    0 -> ExpressivePolygons.Cookie8
+                    1 -> ExpressivePolygons.Pinwheel8
+                    2 -> ExpressivePolygons.Bloom12
+                    3 -> ExpressivePolygons.SoftLeaf
+                    else -> ExpressivePolygons.WaveGear8
+                }
+                Morph(ExpressivePolygons.SoftCircle, targetPoly)
+            }
+            val filterCorner = rememberMorphCornerDp(
+                interactionSource = interactionSource,
+                idleCorner = 15.dp,
+                pressedCorner = 9.dp,
+                selected = isSelected,
+                selectedCorner = 22.dp,
+                label = "filterCorner_$index"
             )
+            val pillDotProgressState = animateFloatAsState(
+                targetValue = if (isSelected || isPressed) 1f else 0f,
+                animationSpec = VolnaMotion.MorphShapeSpring,
+                label = "filterDotMorph"
+            )
+            val pillDotRotState = animateFloatAsState(
+                targetValue = if (isSelected) 18f else if (isPressed) 45f else 0f,
+                animationSpec = VolnaMotion.IconTiltSpring,
+                label = "filterDotRot"
+            )
+            val dotBuffer = remember { MorphPathBuffer() }
             val bgColor by animateColorAsState(
                 targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surfaceContainerHigh,
-                animationSpec = tween(200),
+                animationSpec = tween(120),
                 label = "filterBg"
             )
             val fgColor by animateColorAsState(
                 targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
                 else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = tween(200),
+                animationSpec = tween(120),
                 label = "filterFg"
             )
+            val dotAccentColor = MaterialTheme.colorScheme.primary
+            val borderStroke = if (isSelected) {
+                BorderStroke(1.1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f))
+            } else null
 
             Surface(
                 onClick = {
@@ -864,25 +993,36 @@ fun <T> ExpressiveFilterGroup(
                     onSelect(value)
                 },
                 interactionSource = interactionSource,
-                shape = RoundedCornerShape(cornerRadius),
+                shape = RoundedCornerShape(filterCorner),
                 color = bgColor,
                 contentColor = fgColor,
-                border = if (isSelected) {
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
-                } else null,
+                border = borderStroke,
                 modifier = Modifier
                     .height(42.dp)
                     .graphicsLayer {
-                        scaleX = buttonScale
-                        scaleY = buttonScale
+                        scaleX = buttonScaleXState.value
+                        scaleY = buttonScaleYState.value
                     }
                     .minimumInteractiveComponentSize()
                     .testTag("filter_${index}_${title}")
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = horizontalPadding)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 ) {
+                    if (isSelected || isPressed) {
+                        Canvas(modifier = Modifier.size(10.dp)) {
+                            val p = dotBuffer.build(
+                                morph = pillMorph,
+                                progress = pillDotProgressState.value,
+                                width = size.width,
+                                height = size.height,
+                                rotationDegrees = pillDotRotState.value
+                            )
+                            drawPath(path = p, color = dotAccentColor)
+                        }
+                    }
                     Text(
                         text = title,
                         style = MaterialTheme.typography.labelLarge,
@@ -908,8 +1048,8 @@ fun PlayPauseMorphIcon(
     val morphT by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.68f,
-            stiffness = Spring.StiffnessMediumLow
+            dampingRatio = 0.64f,
+            stiffness = 640f
         ),
         label = "playPauseMorph"
     )
@@ -969,47 +1109,22 @@ fun WavyProgressSeekBar(
     abLoopStartFraction: Float? = null,
     abLoopEndFraction: Float? = null,
     stickMorphSignal: Int = 0,
+    visualizerEnabled: Boolean = false,
+    visualizerStyle: String = "wave",
+    audioMeter: AudioMeterSnapshot = AudioMeterSnapshot(),
     activeColor: Color = MaterialTheme.colorScheme.primary,
+    secondaryColor: Color = MaterialTheme.colorScheme.tertiary,
     trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     loopColor: Color = MaterialTheme.colorScheme.tertiary
 ) {
     val density = LocalDensity.current
-    val padPx = remember(density) { with(density) { 10.dp.toPx() } }
+    val padPx = remember(density) { with(density) { 12.dp.toPx() } }
     var widthPx by remember { mutableFloatStateOf(1f) }
     var isDragging by remember { mutableStateOf(false) }
-    var isSeekPulseActive by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
     val interpolatedProgressState = remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
     val latestProgress by rememberUpdatedState(progress.coerceIn(0f, 1f))
     val latestDragFraction by rememberUpdatedState(dragFraction)
-    var pulseTriggerCounter by remember { mutableIntStateOf(0) }
-    var lastObservedProgress by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
-
-    LaunchedEffect(stickMorphSignal) {
-        if (stickMorphSignal > 0) {
-            pulseTriggerCounter++
-        }
-    }
-
-    LaunchedEffect(latestProgress, isDragging) {
-        if (!isDragging) {
-            val diff = abs(latestProgress - lastObservedProgress)
-            if (diff > 0.045f) {
-                pulseTriggerCounter++
-            }
-            lastObservedProgress = latestProgress
-        } else {
-            lastObservedProgress = latestProgress
-        }
-    }
-
-    LaunchedEffect(pulseTriggerCounter) {
-        if (pulseTriggerCounter > 0) {
-            isSeekPulseActive = true
-            delay(760L)
-            isSeekPulseActive = false
-        }
-    }
 
     LaunchedEffect(isPlaying, isDragging, totalDurationMs) {
         if (isDragging) {
@@ -1054,44 +1169,63 @@ fun WavyProgressSeekBar(
     }
 
     val animateWave = isPlaying && !isDragging && animationsLevel != "minimal"
+    val showIdleCurve = visualizerEnabled && !isDragging && animationsLevel != "minimal"
 
     val amplitudeState = animateFloatAsState(
-        targetValue = if (animateWave) (if (animationsLevel == "expressive") 1.0f else 0.72f) else 0f,
-        animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = when {
+            animateWave -> if (animationsLevel == "expressive") 1.0f else 0.76f
+            showIdleCurve -> 0.28f
+            else -> 0f
+        },
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMediumLow),
         label = "waveAmp"
     )
+    val smoothBassState = animateFloatAsState(
+        targetValue = if (visualizerEnabled && isPlaying) audioMeter.bassEnergy.coerceIn(0.24f, 1f) else 0.18f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
+        label = "seekSmoothBass"
+    )
+    val smoothMidState = animateFloatAsState(
+        targetValue = if (visualizerEnabled && isPlaying) audioMeter.midEnergy.coerceIn(0.20f, 1f) else 0.18f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "seekSmoothMid"
+    )
 
-    val keepWaveRunning = animateWave || amplitudeState.value > 0.01f
+    val keepWaveRunning by remember(animateWave, showIdleCurve) {
+        derivedStateOf { animateWave || showIdleCurve || amplitudeState.value > 0.01f }
+    }
     val waveInfinitePhaseState = if (keepWaveRunning) {
         val waveInfinite = rememberInfiniteTransition(label = "wavySeek")
         waveInfinite.animateFloat(
             initialValue = 0f,
             targetValue = (2f * PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(920, easing = LinearEasing),
+                animation = tween(if (isPlaying) 2100 else 4200, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "wavePhase"
         )
     } else null
 
-    val stickActive = isDragging || isSeekPulseActive
+    val stickActive = isDragging
     val thumbWidthState = animateDpAsState(
-        targetValue = if (stickActive) 4.2.dp else 9.dp,
-        animationSpec = spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (stickActive) 5.8.dp else 12.dp,
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMediumLow),
         label = "thumbWidth"
     )
     val thumbHeightState = animateDpAsState(
-        targetValue = if (stickActive) 24.dp else 9.dp,
-        animationSpec = spring(dampingRatio = 0.60f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (stickActive) 34.dp else 12.dp,
+        animationSpec = spring(dampingRatio = 0.52f, stiffness = Spring.StiffnessMediumLow),
         label = "thumbHeight"
     )
     val thumbGapState = animateDpAsState(
-        targetValue = if (stickActive) 9.5.dp else 8.dp,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (stickActive) 11.5.dp else 10.dp,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
         label = "thumbGap"
     )
     val reusablePath = remember { Path() }
+    val secondaryWavePath = remember { Path() }
+    val tertiaryWavePath = remember { Path() }
 
     fun mapXToFraction(xPx: Float): Float {
         val usable = (widthPx - padPx * 2f).coerceAtLeast(1f)
@@ -1101,13 +1235,13 @@ fun WavyProgressSeekBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(42.dp)
+            .height(if (visualizerEnabled) 64.dp else 52.dp)
+            .padding(vertical = 4.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(padPx) {
                 detectTapGestures { offset ->
                     val frac = mapXToFraction(offset.x)
                     interpolatedProgressState.floatValue = frac
-                    pulseTriggerCounter++
                     onSeekFraction(frac)
                 }
             }
@@ -1127,10 +1261,9 @@ fun WavyProgressSeekBar(
                     },
                     onDragEnd = {
                         val finalFrac = dragFraction
-                        interpolatedProgressState.floatValue = finalFrac
-                        pulseTriggerCounter++
-                        onSeekFraction(finalFrac)
                         isDragging = false
+                        interpolatedProgressState.floatValue = finalFrac
+                        onSeekFraction(finalFrac)
                     },
                     onDragCancel = {
                         isDragging = false
@@ -1141,6 +1274,8 @@ fun WavyProgressSeekBar(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val displayProgress = (if (isDragging) dragFraction else interpolatedProgressState.floatValue).coerceIn(0f, 1f)
             val amplitude = amplitudeState.value
+            val smoothBass = smoothBassState.value
+            val smoothMid = smoothMidState.value
             val wavePhase = waveInfinitePhaseState?.value ?: 0f
             val thumbW = thumbWidthState.value.toPx()
             val thumbH = thumbHeightState.value.toPx()
@@ -1151,16 +1286,38 @@ fun WavyProgressSeekBar(
             val trackEndX = size.width - pad
             val usableW = (trackEndX - pad).coerceAtLeast(1f)
             val thumbCenterX = pad + usableW * displayProgress
+            val meterBars = audioMeter.bars
 
             val inactiveStartX = (thumbCenterX + gapHalfPx).coerceAtLeast(pad)
             if (inactiveStartX < trackEndX - 1f) {
-                drawLine(
-                    color = trackColor,
-                    start = Offset(inactiveStartX, cy),
-                    end = Offset(trackEndX, cy),
-                    strokeWidth = if (stickActive) 3.8.dp.toPx() else 3.2.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
+                if (visualizerEnabled && visualizerStyle == "bars") {
+                    val tickSpacing = 8.dp.toPx()
+                    var tx = inactiveStartX + 3.dp.toPx()
+                    var tickIdx = 0
+                    while (tx < trackEndX - 2.dp.toPx()) {
+                        val normFrac = ((tx - pad) / usableW).coerceIn(0f, 1f)
+                        val pulseH = if (isPlaying) {
+                            1.8.dp.toPx() + 2.2.dp.toPx() * abs(sin(wavePhase + tickIdx * 0.5f + normFrac * 4f))
+                        } else 1.8.dp.toPx()
+                        drawLine(
+                            color = trackColor.copy(alpha = 0.58f),
+                            start = Offset(tx, cy - pulseH),
+                            end = Offset(tx, cy + pulseH),
+                            strokeWidth = 2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        tx += tickSpacing
+                        tickIdx++
+                    }
+                } else {
+                    drawLine(
+                        color = trackColor,
+                        start = Offset(inactiveStartX, cy),
+                        end = Offset(trackEndX, cy),
+                        strokeWidth = if (stickActive) 4.4.dp.toPx() else 3.8.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
             }
 
             // Draw A-B loop highlight range & markers if set
@@ -1190,7 +1347,7 @@ fun WavyProgressSeekBar(
 
             val activeEndX = (thumbCenterX - gapHalfPx).coerceAtMost(trackEndX)
             if (activeEndX > pad + 1f) {
-                val activeStroke = if (stickActive) 4.dp.toPx() else 3.4.dp.toPx()
+                val activeStroke = if (stickActive) 4.8.dp.toPx() else if (visualizerEnabled) 3.8.dp.toPx() else 4.0.dp.toPx()
                 if (amplitude <= 0.01f) {
                     drawLine(
                         color = activeColor.copy(alpha = 0.16f),
@@ -1214,31 +1371,121 @@ fun WavyProgressSeekBar(
                         cap = StrokeCap.Round
                     )
                 } else {
-                    reusablePath.reset()
-                    val ampPx = 2.6.dp.toPx() * amplitude
-                    val waveLenPx = 24.dp.toPx()
-                    val step = 4.5.dp.toPx()
-                    var x = pad
-                    reusablePath.moveTo(x, cy + ampPx * sin((x / waveLenPx) * 2f * PI.toFloat() - wavePhase))
-                    while (x < activeEndX) {
-                        x = (x + step).coerceAtMost(activeEndX)
-                        val y = cy + ampPx * sin((x / waveLenPx) * 2f * PI.toFloat() - wavePhase)
-                        reusablePath.lineTo(x, y)
+                    val activeSpan = (activeEndX - pad).coerceAtLeast(1f)
+                    val ampPx = if (visualizerEnabled) {
+                        (5.2.dp.toPx() + smoothBass * 6.4.dp.toPx()) * amplitude
+                    } else {
+                        2.9.dp.toPx() * amplitude
                     }
+                    val waveLenPx = if (visualizerEnabled) 30.dp.toPx() else 28.dp.toPx()
+                    val step = 2.8.dp.toPx()
+
+                    reusablePath.reset()
+                    secondaryWavePath.reset()
+                    tertiaryWavePath.reset()
+
+                    var x = pad
+                    var started = false
+                    while (true) {
+                        val cx = x.coerceAtMost(activeEndX)
+                        val localFrac = ((cx - pad) / activeSpan).coerceIn(0f, 1f)
+                        val taper = if (visualizerEnabled) {
+                            sin(localFrac * PI.toFloat()).coerceAtLeast(0.26f)
+                        } else {
+                            1f
+                        }
+                        val meterMod = if (visualizerEnabled && meterBars.isNotEmpty()) {
+                            val idx = (localFrac * (meterBars.size - 1)).roundToInt().coerceIn(0, meterBars.lastIndex)
+                            0.68f + meterBars[idx].coerceIn(0f, 1f) * 0.95f
+                        } else {
+                            1f
+                        }
+                        val wave = sin((cx / waveLenPx) * 2f * PI.toFloat() - wavePhase)
+                        val ripple = 0.32f * sin((cx / (waveLenPx * 0.52f)) * 2f * PI.toFloat() - wavePhase * 2f)
+                        val y1 = cy + ampPx * taper * meterMod * (wave + ripple)
+
+                        val y2 = if (visualizerEnabled) {
+                            val secondaryAmp = ampPx * (0.72f + 0.36f * smoothMid) * taper
+                            val altPhase = if (visualizerStyle == "aurora") -wavePhase * 1.3f + 1.2f else -wavePhase * 2f + 1.4f
+                            cy + secondaryAmp * sin((cx / (waveLenPx * 1.20f)) * 2f * PI.toFloat() + altPhase)
+                        } else y1
+
+                        val y3 = if (visualizerEnabled && visualizerStyle == "aurora") {
+                            val thirdAmp = ampPx * 0.52f * taper
+                            cy + thirdAmp * sin((cx / (waveLenPx * 0.85f)) * 2f * PI.toFloat() + wavePhase * 1.6f + 2.4f)
+                        } else y1
+
+                        if (!started) {
+                            reusablePath.moveTo(cx, y1)
+                            secondaryWavePath.moveTo(cx, y2)
+                            tertiaryWavePath.moveTo(cx, y3)
+                            started = true
+                        } else {
+                            reusablePath.lineTo(cx, y1)
+                            secondaryWavePath.lineTo(cx, y2)
+                            tertiaryWavePath.lineTo(cx, y3)
+                        }
+                        if (cx >= activeEndX) break
+                        x += step
+                    }
+
+                    if (visualizerEnabled && visualizerStyle == "bars") {
+                        val tickSpacing = 7.dp.toPx()
+                        var tx = pad + tickSpacing * 0.5f
+                        var tickIdx = 0
+                        while (tx < activeEndX - 3.dp.toPx()) {
+                            val localFrac = ((tx - pad) / activeSpan).coerceIn(0f, 1f)
+                            val taper = sin(localFrac * PI.toFloat()).coerceAtLeast(0.28f)
+                            val barEnergy = if (meterBars.isNotEmpty()) {
+                                meterBars[(localFrac * (meterBars.size - 1)).roundToInt().coerceIn(0, meterBars.lastIndex)]
+                                    .coerceIn(0.24f, 1f)
+                            } else {
+                                0.50f + 0.42f * sin(wavePhase * 2f + tickIdx * 0.55f)
+                            }
+                            val halfTickH = (4.dp.toPx() + 14.dp.toPx() * barEnergy * amplitude) * taper
+                            val tickColor = if (tickIdx % 3 == 0) secondaryColor else activeColor
+                            drawLine(
+                                color = tickColor.copy(alpha = 0.72f),
+                                start = Offset(tx, cy - halfTickH),
+                                end = Offset(tx, cy + halfTickH),
+                                strokeWidth = 3.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
+                            tx += tickSpacing
+                            tickIdx++
+                        }
+                    }
+
+                    if (visualizerEnabled) {
+                        if (visualizerStyle == "aurora") {
+                            drawPath(
+                                path = tertiaryWavePath,
+                                color = secondaryColor.copy(alpha = 0.36f),
+                                style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                        }
+                        val trailColor = if (visualizerStyle == "aurora") secondaryColor else secondaryColor.copy(alpha = 0.85f)
+                        drawPath(
+                            path = secondaryWavePath,
+                            color = trailColor.copy(alpha = if (visualizerStyle == "aurora") 0.74f else 0.54f),
+                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
+
                     drawPath(
                         path = reusablePath,
-                        color = activeColor.copy(alpha = 0.16f),
-                        style = Stroke(width = activeStroke + 7.dp.toPx(), cap = StrokeCap.Round)
+                        color = activeColor.copy(alpha = if (visualizerEnabled) 0.26f else 0.16f),
+                        style = Stroke(width = activeStroke + 8.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                     drawPath(
                         path = reusablePath,
-                        color = activeColor.copy(alpha = 0.30f),
-                        style = Stroke(width = activeStroke + 2.8.dp.toPx(), cap = StrokeCap.Round)
+                        color = activeColor.copy(alpha = 0.38f),
+                        style = Stroke(width = activeStroke + 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                     drawPath(
                         path = reusablePath,
                         color = activeColor,
-                        style = Stroke(width = activeStroke, cap = StrokeCap.Round)
+                        style = Stroke(width = activeStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                 }
             }
@@ -1268,9 +1515,10 @@ fun WavyProgressSeekBar(
             val liftYPx = with(density) { (-30).dp.roundToPx() }
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.inverseSurface,
-                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                shadowElevation = 4.dp,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, activeColor.copy(alpha = 0.50f)),
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .widthIn(min = 56.dp)
                     .offset { IntOffset(clampedX.roundToInt(), liftYPx) }
@@ -1345,6 +1593,196 @@ fun LiveAudioVisualizer(
                 size = Size(barWidth, barHeight),
                 cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
             )
+        }
+    }
+}
+
+@Composable
+fun VolnaAudioVisualizer(
+    isPlaying: Boolean,
+    style: String,
+    primaryColor: Color,
+    secondaryColor: Color,
+    audioMeter: AudioMeterSnapshot,
+    modifier: Modifier = Modifier,
+    animationsLevel: String = "expressive"
+) {
+    val activityScaleState = animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.24f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+        label = "volnaVizActivity"
+    )
+    val smoothBassState = animateFloatAsState(
+        targetValue = if (isPlaying) audioMeter.bassEnergy.coerceIn(0.12f, 1f) else 0.10f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        label = "volnaVizBass"
+    )
+    val smoothMidState = animateFloatAsState(
+        targetValue = if (isPlaying) audioMeter.midEnergy.coerceIn(0.12f, 1f) else 0.12f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
+        label = "volnaVizMid"
+    )
+    val running by remember(isPlaying, animationsLevel) {
+        derivedStateOf { (isPlaying || activityScaleState.value > 0.28f) && animationsLevel != "minimal" }
+    }
+    val phaseState = if (running) {
+        val inf = rememberInfiniteTransition(label = "volnaViz")
+        inf.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "volnaVizPhase"
+        )
+    } else null
+
+    val wavePathA = remember { Path() }
+    val wavePathB = remember { Path() }
+    val waveFill = remember { Path() }
+
+    Canvas(modifier = modifier) {
+        val activityScale = activityScaleState.value
+        val smoothBass = smoothBassState.value
+        val smoothMid = smoothMidState.value
+        val phase = phaseState?.value ?: 0.7f
+        val w = size.width
+        val h = size.height
+        if (w <= 2f || h <= 2f) return@Canvas
+
+        when (style) {
+            "bars" -> {
+                val bars = audioMeter.bars
+                val count = 24
+                val slotW = w / count
+                val barW = (slotW * 0.56f).coerceAtLeast(3.dp.toPx())
+                val centerIndex = (count - 1) / 2f
+                for (i in 0 until count) {
+                    val distFromCenter = kotlin.math.abs(i - centerIndex) / centerIndex.coerceAtLeast(1f)
+                    val meterIdx = if (bars.isNotEmpty()) {
+                        ((1f - distFromCenter) * (bars.size - 1)).roundToInt().coerceIn(0, bars.lastIndex)
+                    } else 0
+                    val meterEnergy = if (bars.isNotEmpty() && bars[meterIdx] > 0.08f) bars[meterIdx] else 0.36f
+                    val synth = 0.5f + 0.35f * sin(phase * 2f + i * 0.48f) + 0.15f * kotlin.math.cos(phase - i * 0.3f)
+                    val combined = (meterEnergy * 0.64f + synth * 0.36f) * (1f - distFromCenter * 0.25f)
+                    val barH = (h * combined.coerceIn(0.16f, 0.96f) * activityScale).coerceAtLeast(5.dp.toPx())
+                    val left = i * slotW + (slotW - barW) / 2f
+                    val top = (h - barH) / 2f
+                    val barColor = if (i % 2 == 0) primaryColor else secondaryColor
+                    drawRoundRect(
+                        color = barColor.copy(alpha = 0.18f + 0.62f * activityScale),
+                        topLeft = Offset(left, top),
+                        size = Size(barW, barH),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                    )
+                }
+            }
+
+            "aurora" -> {
+                val bands = 3
+                val step = (w / 28f).coerceAtLeast(6f)
+                for (b in 0 until bands) {
+                    val path = if (b % 2 == 0) wavePathA else wavePathB
+                    path.reset()
+                    val cy = h * (0.36f + b * 0.14f)
+                    val amp = h * (0.18f + 0.14f * smoothBass) * activityScale
+                    val freq = 1.6f + b * 0.45f
+                    val dir = if (b % 2 == 0) 1f else -1f
+                    var x = 0f
+                    var started = false
+                    while (x <= w + step) {
+                        val cx = x.coerceAtMost(w)
+                        val normX = cx / w
+                        val envelope = sin(normX * PI.toFloat()).coerceAtLeast(0.08f)
+                        val y = cy + amp * envelope * sin(normX * freq * 2f * PI.toFloat() - phase * dir + b * 1.1f)
+                        if (!started) {
+                            path.moveTo(cx, y)
+                            started = true
+                        } else {
+                            path.lineTo(cx, y)
+                        }
+                        if (cx >= w) break
+                        x += step
+                    }
+                    val strokeColor = when (b) {
+                        0 -> primaryColor
+                        1 -> secondaryColor
+                        else -> primaryColor.copy(alpha = 0.65f)
+                    }
+                    drawPath(
+                        path = path,
+                        color = strokeColor.copy(alpha = 0.20f * activityScale),
+                        style = Stroke(width = (10f - b * 2f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                    drawPath(
+                        path = path,
+                        color = strokeColor.copy(alpha = 0.72f),
+                        style = Stroke(width = (2.4f - b * 0.3f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+            }
+
+            else -> {
+                // Default "wave": dual overlapping ocean waves echoing LiveAnimatedWaveBadge
+                val step = (w / 32f).coerceAtLeast(5f)
+                val cy = h * 0.56f
+                val amp1 = h * (0.24f + 0.18f * smoothBass) * activityScale
+                val amp2 = h * (0.18f + 0.14f * smoothMid) * activityScale
+                wavePathA.reset()
+                wavePathB.reset()
+                waveFill.reset()
+
+                var x = 0f
+                var started = false
+                while (x <= w + step) {
+                    val cx = x.coerceAtMost(w)
+                    val normX = cx / w
+                    val env = sin(normX * PI.toFloat()).coerceAtLeast(0.10f)
+                    val y1 = cy + amp1 * env * sin(normX * 2.4f * PI.toFloat() - phase)
+                    val y2 = cy + amp2 * env * sin(normX * 1.9f * PI.toFloat() - phase * 2f + 1.3f)
+                    if (!started) {
+                        wavePathA.moveTo(cx, y1)
+                        wavePathB.moveTo(cx, y2)
+                        waveFill.moveTo(cx, h)
+                        waveFill.lineTo(cx, y1)
+                        started = true
+                    } else {
+                        wavePathA.lineTo(cx, y1)
+                        wavePathB.lineTo(cx, y2)
+                        waveFill.lineTo(cx, y1)
+                    }
+                    if (cx >= w) break
+                    x += step
+                }
+                waveFill.lineTo(w, h)
+                waveFill.close()
+
+                drawPath(
+                    path = waveFill,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            primaryColor.copy(alpha = 0.18f * activityScale),
+                            Color.Transparent
+                        )
+                    )
+                )
+                drawPath(
+                    path = wavePathB,
+                    color = secondaryColor.copy(alpha = 0.60f),
+                    style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                drawPath(
+                    path = wavePathA,
+                    color = primaryColor.copy(alpha = 0.24f * activityScale),
+                    style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                drawPath(
+                    path = wavePathA,
+                    color = primaryColor.copy(alpha = 0.90f),
+                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
         }
     }
 }
@@ -1651,6 +2089,10 @@ fun TrackListRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
+    var isSwipingRow by remember { mutableStateOf(false) }
+    var dragSwipeX by remember { mutableFloatStateOf(0f) }
+    val currentSwipeX = if (isSwipingRow) dragSwipeX else swipeOffset.value
+
     val subtitleText = remember(track.artist, track.durationMs) {
         "${track.artist} • ${formatDuration(track.durationMs)}"
     }
@@ -1658,13 +2100,17 @@ fun TrackListRow(
     val swipeModifier = if (!selectionMode) {
         Modifier.pointerInput(track.id, onAddToQueueNextClick, onLikeClick) {
             detectHorizontalDragGestures(
-                onDragStart = { thresholdHapticFired = false },
+                onDragStart = {
+                    thresholdHapticFired = false
+                    dragSwipeX = 0f
+                    isSwipingRow = true
+                },
                 onHorizontalDrag = { change, dragAmount ->
-                    val current = swipeOffset.value
                     val allowRight = onAddToQueueNextClick != null
                     val minBound = -maxSwipePx
                     val maxBound = if (allowRight) maxSwipePx else 0f
-                    val next = (current + dragAmount).coerceIn(minBound, maxBound)
+                    val next = (dragSwipeX + dragAmount).coerceIn(minBound, maxBound)
+                    dragSwipeX = next
                     if (abs(next) > 2f) {
                         change.consume()
                         if (!thresholdHapticFired && abs(next) >= triggerThresholdPx) {
@@ -1673,27 +2119,33 @@ fun TrackListRow(
                         } else if (thresholdHapticFired && abs(next) < triggerThresholdPx * 0.82f) {
                             thresholdHapticFired = false
                         }
-                        scope.launch { swipeOffset.snapTo(next) }
                     }
                 },
                 onDragEnd = {
-                    val settled = swipeOffset.value
+                    val settled = dragSwipeX
+                    isSwipingRow = false
+                    dragSwipeX = 0f
                     when {
                         settled >= triggerThresholdPx && onAddToQueueNextClick != null -> onAddToQueueNextClick()
                         settled <= -triggerThresholdPx -> onLikeClick()
                     }
                     scope.launch {
+                        swipeOffset.snapTo(settled)
                         swipeOffset.animateTo(
                             targetValue = 0f,
-                            animationSpec = spring(dampingRatio = 0.66f, stiffness = Spring.StiffnessMedium)
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium)
                         )
                     }
                 },
                 onDragCancel = {
+                    val settled = dragSwipeX
+                    isSwipingRow = false
+                    dragSwipeX = 0f
                     scope.launch {
+                        swipeOffset.snapTo(settled)
                         swipeOffset.animateTo(
                             targetValue = 0f,
-                            animationSpec = spring(dampingRatio = 0.66f, stiffness = Spring.StiffnessMedium)
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium)
                         )
                     }
                 }
@@ -1701,22 +2153,22 @@ fun TrackListRow(
         }
     } else Modifier
 
+    val isSwiping by remember { derivedStateOf { abs(if (isSwipingRow) dragSwipeX else swipeOffset.value) > 4f } }
+    val isRightSwipe by remember { derivedStateOf { (if (isSwipingRow) dragSwipeX else swipeOffset.value) > 0f } }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(outerPadding)
     ) {
-        val offsetVal = swipeOffset.value
-        if (abs(offsetVal) > 4f) {
-            val fraction = (abs(offsetVal) / triggerThresholdPx).coerceIn(0f, 1f)
-            val isRight = offsetVal > 0f
+        if (isSwiping) {
             Box(
-                contentAlignment = if (isRight) Alignment.CenterStart else Alignment.CenterEnd,
+                contentAlignment = if (isRightSwipe) Alignment.CenterStart else Alignment.CenterEnd,
                 modifier = Modifier
                     .matchParentSize()
                     .clip(shape)
                     .background(
-                        if (isRight) MaterialTheme.colorScheme.primaryContainer
+                        if (isRightSwipe) MaterialTheme.colorScheme.primaryContainer
                         else MaterialTheme.colorScheme.tertiaryContainer
                     )
                     .padding(horizontal = 18.dp)
@@ -1725,13 +2177,15 @@ fun TrackListRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.graphicsLayer {
+                        val activeSwipe = if (isSwipingRow) dragSwipeX else swipeOffset.value
+                        val fraction = (abs(activeSwipe) / triggerThresholdPx).coerceIn(0f, 1f)
                         val s = 0.80f + 0.25f * fraction
                         scaleX = s
                         scaleY = s
                         alpha = (0.35f + 0.65f * fraction).coerceIn(0f, 1f)
                     }
                 ) {
-                    if (isRight) {
+                    if (isRightSwipe) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = strings.swipeQueueNextLabel,
@@ -1768,7 +2222,7 @@ fun TrackListRow(
             shape = shape,
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { translationX = swipeOffset.value }
+                .graphicsLayer { translationX = currentSwipeX }
                 .then(swipeModifier)
                 .expressivePressBounce(interactionSource, pressedScale = 1.015f)
                 .clip(shape)
@@ -2073,188 +2527,363 @@ fun FormatBadge(format: String) {
 
 @Composable
 fun LiveAnimatedWaveBadge(
+    modifier: Modifier = Modifier,
     isAnimated: Boolean = true,
     waveColor: Color = MaterialTheme.colorScheme.primary,
     secondaryWaveColor: Color = MaterialTheme.colorScheme.tertiary,
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    modifier: Modifier = Modifier,
     badgeSize: Dp = 26.dp
 ) {
-    val wavePhase = if (isAnimated) {
+    val wavePhaseState = if (isAnimated) {
         val infinite = rememberInfiniteTransition(label = "homeLiveWave")
         infinite.animateFloat(
             initialValue = 0f,
             targetValue = (2f * PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(1900, easing = LinearEasing),
+                animation = tween(2200, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "homeWavePhase"
-        ).value
-    } else {
-        0.8f
-    }
+        )
+    } else null
 
-    val morphProgress = if (isAnimated) {
+    val morphProgressState = if (isAnimated) {
         val infinite = rememberInfiniteTransition(label = "homeWaveMorph")
         infinite.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(3400, easing = FastOutSlowInEasing),
+                animation = tween(3600, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse
             ),
             label = "homeBadgeMorph"
-        ).value
-    } else {
-        0.3f
-    }
+        )
+    } else null
 
     val morph = remember {
-        Morph(ExpressivePolygons.Flower7, ExpressivePolygons.Cookie8)
+        Morph(ExpressivePolygons.Flower7, ExpressivePolygons.SoftWave8)
     }
-    val badgeShape = remember(morphProgress) {
-        MorphPolygonShape(morph = morph, progress = morphProgress)
-    }
+    val pathBuffer = remember { MorphPathBuffer() }
     val wavePath1 = remember { Path() }
     val wavePath2 = remember { Path() }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(badgeSize)
-            .clip(badgeShape)
-            .background(containerColor)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding((badgeSize * 0.16f).coerceAtLeast(3.dp))) {
-            val w = size.width
-            val h = size.height
-            val cy = h * 0.52f
-            val step = (w / 14f).coerceAtLeast(1.5f)
-            val strokeScale = (badgeSize / 26.dp).coerceIn(1f, 2f)
-
-            wavePath1.reset()
-            wavePath2.reset()
-            var x = 0f
-            var started = false
-            while (x <= w) {
-                val t = x / w.coerceAtLeast(1f)
-                val envelope = sin(t * PI.toFloat()).coerceAtLeast(0.15f)
-                val y1 = cy + (h * 0.28f * envelope) * sin(t * 2.2f * PI.toFloat() - wavePhase)
-                val y2 = cy + (h * 0.22f * envelope) * sin(t * 1.8f * PI.toFloat() - wavePhase * 1.35f + 1.4f)
-                if (!started) {
-                    wavePath1.moveTo(x, y1)
-                    wavePath2.moveTo(x, y2)
-                    started = true
-                } else {
-                    wavePath1.lineTo(x, y1)
-                    wavePath2.lineTo(x, y2)
-                }
-                x += step
-            }
-            drawPath(
-                path = wavePath2,
-                color = secondaryWaveColor.copy(alpha = 0.72f),
-                style = Stroke(width = (1.6f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-            drawPath(
-                path = wavePath1,
-                color = waveColor,
-                style = Stroke(width = (2.1f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
+    val density = LocalDensity.current
+    val strokeScale = (badgeSize / 26.dp).coerceIn(1f, 2f)
+    val secondaryStroke = remember(density, strokeScale) {
+        with(density) {
+            Stroke(width = (1.5f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         }
+    }
+    val primaryStroke = remember(density, strokeScale) {
+        with(density) {
+            Stroke(width = (2.0f * strokeScale).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        }
+    }
+    val secondaryTint = remember(secondaryWaveColor) { secondaryWaveColor.copy(alpha = 0.72f) }
+
+    Canvas(modifier = modifier.size(badgeSize)) {
+        val wavePhase = wavePhaseState?.value ?: 0.8f
+        val morphProgress = morphProgressState?.value ?: 0.3f
+        val w = size.width
+        val h = size.height
+        if (w <= 2f || h <= 2f) return@Canvas
+
+        // Draw morphing polygon directly in Canvas (zero per-frame outline/clip allocations)
+        val polyPath = pathBuffer.build(
+            morph = morph,
+            progress = morphProgress,
+            width = w,
+            height = h
+        )
+        drawPath(path = polyPath, color = containerColor)
+
+        val pad = (w * 0.17f).coerceAtLeast(3.dp.toPx())
+        val startX = pad
+        val endX = w - pad
+        val innerW = (endX - startX).coerceAtLeast(2f)
+        val cy = h * 0.51f
+        val step = (innerW / 18f).coerceAtLeast(1.2f)
+
+        wavePath1.reset()
+        wavePath2.reset()
+        var x = startX
+        var started = false
+        while (true) {
+            val cx = x.coerceAtMost(endX)
+            val t = ((cx - startX) / innerW).coerceIn(0f, 1f)
+            val envelope = sin(t * PI.toFloat()).coerceAtLeast(0.06f)
+            val y1 = cy + (h * 0.24f * envelope) * sin(t * 2.0f * PI.toFloat() - wavePhase)
+            val y2 = cy + (h * 0.18f * envelope) * sin(t * 2.0f * PI.toFloat() - wavePhase * 2f + 1.35f)
+            if (!started) {
+                wavePath1.moveTo(cx, y1)
+                wavePath2.moveTo(cx, y2)
+                started = true
+            } else {
+                wavePath1.lineTo(cx, y1)
+                wavePath2.lineTo(cx, y2)
+            }
+            if (cx >= endX) break
+            x += step
+        }
+        drawPath(path = wavePath2, color = secondaryTint, style = secondaryStroke)
+        drawPath(path = wavePath1, color = waveColor, style = primaryStroke)
     }
 }
 
 @Composable
 fun AnimatedMorphingShapeRibbon(
+    modifier: Modifier = Modifier,
     isAnimated: Boolean = true,
-    modifier: Modifier = Modifier
+    itemSize: Dp = 25.dp,
+    interactive: Boolean = false
 ) {
-    val morphPhase = if (isAnimated) {
-        val infinite = rememberInfiniteTransition(label = "shapeRibbon")
-        infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(5400, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "shapeRibbonPhase"
-        ).value
-    } else {
-        0.5f
-    }
+    val inf = if (isAnimated) rememberInfiniteTransition(label = "shapeRibbon") else null
+    val morphPhaseState = inf?.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(6400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shapeRibbonPhase"
+    )
+
+    val continuousSpinState = inf?.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(18000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shapeRibbonSpin"
+    )
+
+    var tapBoost by remember { mutableIntStateOf(0) }
+    val tapSpinExtraState = animateFloatAsState(
+        targetValue = tapBoost * 54f,
+        animationSpec = spring(dampingRatio = 0.40f, stiffness = Spring.StiffnessMediumLow),
+        label = "ribbonTapSpin"
+    )
 
     val morphPairs = remember {
         listOf(
-            Morph(ExpressivePolygons.Cookie12, ExpressivePolygons.SunnyBurst),
-            Morph(ExpressivePolygons.Clover6, ExpressivePolygons.Star8),
-            Morph(ExpressivePolygons.Scallop10, ExpressivePolygons.PetalCircle),
-            Morph(ExpressivePolygons.Flower7, ExpressivePolygons.PillStar),
-            Morph(ExpressivePolygons.Star5, ExpressivePolygons.Diamond8),
-            Morph(ExpressivePolygons.PuffyPill, ExpressivePolygons.SoftBurst10),
-            Morph(ExpressivePolygons.SoftTriangle, ExpressivePolygons.RoundedHexagon)
+            Morph(ExpressivePolygons.Pinwheel8, ExpressivePolygons.RippleBurst),
+            Morph(ExpressivePolygons.Clover8, ExpressivePolygons.Star8),
+            Morph(ExpressivePolygons.SoftLeaf, ExpressivePolygons.SoftWave8),
+            Morph(ExpressivePolygons.PixelBurst, ExpressivePolygons.Lotus10),
+            Morph(ExpressivePolygons.RoundedPentagon, ExpressivePolygons.Diamond8),
+            Morph(ExpressivePolygons.Squiggle14, ExpressivePolygons.RibbonOval),
+            Morph(ExpressivePolygons.Bubble6, ExpressivePolygons.ShieldOval),
+            Morph(ExpressivePolygons.PillStar, ExpressivePolygons.SunnyBurst)
+        )
+    }
+    val itemBuffers = remember { List(8) { MorphPathBuffer() } }
+
+    val cs = MaterialTheme.colorScheme
+    val colors = remember(cs.primaryContainer, cs.tertiaryContainer, cs.secondaryContainer) {
+        listOf(
+            cs.primaryContainer,
+            cs.tertiaryContainer,
+            cs.secondaryContainer,
+            cs.primaryContainer,
+            cs.tertiaryContainer,
+            cs.secondaryContainer,
+            cs.primaryContainer,
+            cs.tertiaryContainer
+        )
+    }
+    val iconColors = remember(cs.primary, cs.tertiary, cs.secondary, cs.onPrimaryContainer, cs.onTertiaryContainer) {
+        listOf(
+            cs.primary,
+            cs.tertiary,
+            cs.secondary,
+            cs.onPrimaryContainer,
+            cs.onTertiaryContainer,
+            cs.primary,
+            cs.tertiary,
+            cs.secondary
         )
     }
 
-    val colors = listOf(
-        MaterialTheme.colorScheme.primaryContainer,
-        MaterialTheme.colorScheme.tertiaryContainer,
-        MaterialTheme.colorScheme.secondaryContainer,
-        MaterialTheme.colorScheme.primaryContainer,
-        MaterialTheme.colorScheme.tertiaryContainer,
-        MaterialTheme.colorScheme.secondaryContainer,
-        MaterialTheme.colorScheme.primaryContainer
-    )
-    val iconColors = listOf(
-        MaterialTheme.colorScheme.primary,
-        MaterialTheme.colorScheme.tertiary,
-        MaterialTheme.colorScheme.secondary,
-        MaterialTheme.colorScheme.onPrimaryContainer,
-        MaterialTheme.colorScheme.onTertiaryContainer,
-        MaterialTheme.colorScheme.primary,
-        MaterialTheme.colorScheme.tertiary
-    )
-
     Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
     ) {
         morphPairs.forEachIndexed { idx, morph ->
-            val p = ((sin(morphPhase + idx * 0.95f) + 1f) * 0.5f).coerceIn(0f, 1f)
-            val rot = if (isAnimated) {
-                (morphPhase * (180f / PI.toFloat()) * (if (idx % 2 == 0) 0.28f else -0.22f)) + idx * 24f
-            } else {
-                idx * 24f
-            }
-            val scalePulse = if (isAnimated) 0.90f + 0.14f * sin(morphPhase * 1.5f + idx * 0.8f) else 1f
-            val shape = MorphPolygonShape(morph = morph, progress = p, rotationDegrees = rot)
-            Box(
-                contentAlignment = Alignment.Center,
+            val interactionSource = remember { MutableInteractionSource() }
+            val isPressed by interactionSource.collectIsPressedAsState()
+            val pressScaleState = animateFloatAsState(
+                targetValue = if (isPressed) 1.24f else 1f,
+                animationSpec = spring(dampingRatio = 0.36f, stiffness = Spring.StiffnessMediumLow),
+                label = "ribbonItemScale"
+            )
+            val fillColor = colors[idx]
+            val strokeAndDotColor = iconColors[idx]
+            val itemBuffer = itemBuffers[idx]
+
+            Canvas(
                 modifier = Modifier
-                    .size(25.dp)
+                    .then(
+                        if (interactive) {
+                            Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null,
+                                    onClick = { tapBoost += 1 }
+                                )
+                        } else Modifier
+                    )
+                    .size(itemSize)
                     .graphicsLayer {
+                        val morphPhase = morphPhaseState?.value ?: 0.5f
+                        val scalePulse = (if (isAnimated) 0.93f + 0.09f * sin(2f * morphPhase + idx * 0.8f) else 1f) * pressScaleState.value
                         scaleX = scalePulse
                         scaleY = scalePulse
                     }
-                    .clip(shape)
-                    .background(colors[idx])
-                    .border(
-                        width = 1.dp,
-                        color = iconColors[idx].copy(alpha = 0.25f),
-                        shape = shape
-                    )
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(iconColors[idx])
+                val morphPhase = morphPhaseState?.value ?: 0.5f
+                val continuousSpin = continuousSpinState?.value ?: 0f
+                val tapSpinExtra = tapSpinExtraState.value
+                val p = ((sin(morphPhase + idx * 0.85f + tapBoost * 0.9f) + 1f) * 0.5f).coerceIn(0f, 1f)
+                val rot = if (isAnimated) {
+                    val baseRot = if (idx % 2 == 0) continuousSpin else -continuousSpin
+                    baseRot + tapSpinExtra + idx * 28f + 14f * sin(morphPhase + idx * 0.7f)
+                } else {
+                    idx * 24f + tapSpinExtra
+                }
+                val polyPath = itemBuffer.build(
+                    morph = morph,
+                    progress = p,
+                    width = size.width,
+                    height = size.height,
+                    rotationDegrees = rot
+                )
+                drawPath(path = polyPath, color = fillColor)
+                drawPath(
+                    path = polyPath,
+                    color = strokeAndDotColor.copy(alpha = 0.28f),
+                    style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                drawCircle(
+                    color = strokeAndDotColor,
+                    radius = (size.minDimension * 0.14f).coerceAtLeast(2.5.dp.toPx()),
+                    center = center
                 )
             }
         }
     }
 }
+
+@Composable
+fun ExpressiveLivingBackdropShapes(
+    modifier: Modifier = Modifier,
+    isAnimated: Boolean = true,
+    accentColor: Color? = null
+) {
+    val inf = if (isAnimated) rememberInfiniteTransition(label = "livingBackdrop") else null
+    val phaseState = inf?.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(9000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "livingBackdropPhase"
+    )
+
+    val slowSpinState = inf?.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(26000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "livingBackdropSpin"
+    )
+
+    val morphA = remember { Morph(ExpressivePolygons.WaveGear8, ExpressivePolygons.Bloom12) }
+    val morphB = remember { Morph(ExpressivePolygons.CapsuleCross, ExpressivePolygons.TeardropStar) }
+    val morphC = remember { Morph(ExpressivePolygons.Squiggle14, ExpressivePolygons.HexBurst) }
+    val morphD = remember { Morph(ExpressivePolygons.ShieldOval, ExpressivePolygons.Bubble6) }
+    val bufA = remember { MorphPathBuffer() }
+    val bufB = remember { MorphPathBuffer() }
+    val bufC = remember { MorphPathBuffer() }
+    val bufD = remember { MorphPathBuffer() }
+
+    val colorA = (accentColor ?: MaterialTheme.colorScheme.primaryContainer).copy(alpha = if (accentColor != null) 0.16f else 0.24f)
+    val colorB = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.22f)
+    val colorC = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.20f)
+    val colorD = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
+
+    Canvas(modifier = modifier) {
+        val phase = phaseState?.value ?: 0.4f
+        val slowSpin = slowSpinState?.value ?: 18f
+        val w = size.width
+        val h = size.height
+        if (w <= 2f || h <= 2f) return@Canvas
+
+        val pA = ((sin(phase) + 1f) * 0.5f).coerceIn(0f, 1f)
+        val pB = ((sin(phase + 1.8f) + 1f) * 0.5f).coerceIn(0f, 1f)
+        val pC = ((sin(phase + 3.6f) + 1f) * 0.5f).coerceIn(0f, 1f)
+        val pD = ((sin(phase + 5.1f) + 1f) * 0.5f).coerceIn(0f, 1f)
+
+        val sizeA = (w * 0.44f).coerceIn(120.dp.toPx(), 220.dp.toPx())
+        val pathA = bufA.build(
+            morph = morphA,
+            progress = pA,
+            width = sizeA,
+            height = sizeA,
+            rotationDegrees = slowSpin * 0.5f,
+            topLeft = Offset(
+                x = w - sizeA + 34.dp.toPx(),
+                y = (-26).dp.toPx() + (8f * sin(phase)).dp.toPx()
+            )
+        )
+        drawPath(path = pathA, color = colorA)
+
+        val sizeB = (w * 0.36f).coerceIn(100.dp.toPx(), 180.dp.toPx())
+        val pathB = bufB.build(
+            morph = morphB,
+            progress = pB,
+            width = sizeB,
+            height = sizeB,
+            rotationDegrees = -slowSpin * 0.5f,
+            topLeft = Offset(
+                x = (-44).dp.toPx(),
+                y = (h - sizeB) * 0.48f + (12f * cos(phase)).dp.toPx()
+            )
+        )
+        drawPath(path = pathB, color = colorB)
+
+        val sizeC = (w * 0.30f).coerceIn(88.dp.toPx(), 160.dp.toPx())
+        val pathC = bufC.build(
+            morph = morphC,
+            progress = pC,
+            width = sizeC,
+            height = sizeC,
+            rotationDegrees = slowSpin,
+            topLeft = Offset(
+                x = w - sizeC + 24.dp.toPx(),
+                y = h - sizeC + 24.dp.toPx() + (6f * sin(2f * phase)).dp.toPx()
+            )
+        )
+        drawPath(path = pathC, color = colorC)
+
+        val sizeD = (w * 0.24f).coerceIn(72.dp.toPx(), 132.dp.toPx())
+        val pathD = bufD.build(
+            morph = morphD,
+            progress = pD,
+            width = sizeD,
+            height = sizeD,
+            rotationDegrees = -slowSpin * 0.7f,
+            topLeft = Offset(
+                x = (-24).dp.toPx() + (6f * sin(phase)).dp.toPx(),
+                y = (-18).dp.toPx()
+            )
+        )
+        drawPath(path = pathD, color = colorD)
+    }
+}
+
 

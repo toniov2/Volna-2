@@ -27,18 +27,21 @@ data class AudioMeterSnapshot(
 )
 
 /**
- * Real-time 16-bit PCM Stereo DSP AudioProcessor for ExoPlayer:
+ * Real-time zero-allocation 16-bit PCM Stereo DSP AudioProcessor for ExoPlayer:
  * - Warm Sub-Bass Low-Shelf Boost with punch tightening and headroom compensation
- * - 3D Spatializer (Mid-Side width expansion + acoustic crossfeed reflection buffer)
+ * - 3D Spatializer (Mid-Side width expansion + bitmask acoustic crossfeed reflection buffer)
  * - Left / Right channel balance slider (-1f..+1f)
  * - Mono downmix mode (for single-earbud listening)
- * - ReplayGain-style adaptive loudness normalization & soft limiter
- * - Zero-permission real-time beat/waveform energy metering
+ * - ReplayGain-style adaptive loudness normalization & fast soft limiter
+ * - Zero-allocation cached coefficients & primitive scratch buffers for minimal GC pressure
  */
 @OptIn(UnstableApi::class)
 object VolnaStereoDspProcessor : BaseAudioProcessor() {
 
     private const val CROSSFEED_BUF_SIZE = 32
+    private const val CROSSFEED_MASK = CROSSFEED_BUF_SIZE - 1
+    private const val INV_SHORT_MAX = 1f / 32768f
+    private const val BAR_COUNT = 12
 
     @Volatile
     var stereoBalance: Float = 0f // -1.0f = full Left, 0f = center, +1.0f = full Right
@@ -78,6 +81,23 @@ object VolnaStereoDspProcessor : BaseAudioProcessor() {
     private val delayBufL = FloatArray(CROSSFEED_BUF_SIZE)
     private val delayBufR = FloatArray(CROSSFEED_BUF_SIZE)
     private var delayWriteIdx = 0
+
+    // Cached coefficients to eliminate per-buffer pow() / trig work
+    private var cachedSampleRate = -1f
+    private var cachedBassAlpha = 0f
+    private var cachedMudAlpha = 0f
+    private var cachedCrossLpAlpha = 0f
+    private var cachedDelaySamples = 14
+    private var cachedPreampDb = Float.NaN
+    private var cachedBaseDbGain = 1f
+
+    // Precomputed bar curve weights to avoid per-frame divisions
+    private val barLowWeights = FloatArray(BAR_COUNT) { i ->
+        if (i < 4) 0.85f + 0.15f * (1f - i / 11f) else if (i < 8) 0.45f else 0f
+    }
+    private val barMidWeights = FloatArray(BAR_COUNT) { i ->
+        if (i < 4) 0f else if (i < 8) 0.65f else 0.70f + 0.30f * (i / 11f)
+    }
 
     private var smoothedNormGain = 1.0f
     private var smoothedBass = 0f
@@ -126,6 +146,24 @@ object VolnaStereoDspProcessor : BaseAudioProcessor() {
         delayWriteIdx = 0
     }
 
+    private fun ensureCachedCoefficients(sampleRate: Float, preampDb: Float) {
+        if (cachedSampleRate != sampleRate) {
+            cachedSampleRate = sampleRate
+            val twoPiOverSr = (2.0 * PI / sampleRate).toFloat()
+            val wBass = twoPiOverSr * 105f
+            val wMud = twoPiOverSr * 240f
+            val wCross = twoPiOverSr * 1900f
+            cachedBassAlpha = wBass / (1f + wBass)
+            cachedMudAlpha = wMud / (1f + wMud)
+            cachedCrossLpAlpha = wCross / (1f + wCross)
+            cachedDelaySamples = (sampleRate * 0.00032f).toInt().coerceIn(6, CROSSFEED_BUF_SIZE - 2)
+        }
+        if (cachedPreampDb != preampDb) {
+            cachedPreampDb = preampDb
+            cachedBaseDbGain = if (preampDb != 0f) 10f.pow(preampDb / 20f) else 1f
+        }
+    }
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
             return AudioFormat.NOT_SET
@@ -145,23 +183,25 @@ object VolnaStereoDspProcessor : BaseAudioProcessor() {
         val sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000).toFloat()
         val outputBuffer = replaceOutputBuffer(remaining)
 
+        val curPreamp = preampGainDb
+        ensureCachedCoefficients(sampleRate, curPreamp)
+        val bassAlpha = cachedBassAlpha
+        val mudAlpha = cachedMudAlpha
+        val crossLpAlpha = cachedCrossLpAlpha
+        val delaySamples = cachedDelaySamples
+        val baseDbGain = cachedBaseDbGain
+
         val bal = stereoBalance.coerceIn(-1f, 1f)
         val leftGainBase = if (bal > 0f) (1f - bal).coerceIn(0f, 1f) else 1f
         val rightGainBase = if (bal < 0f) (1f + bal).coerceIn(0f, 1f) else 1f
         val mono = monoEnabled
         val norm = normalizeVolumeEnabled
-        val baseDbGain = if (preampGainDb != 0f) 10f.pow(preampGainDb / 20f) else 1f
 
         val bassAmt = (bassBoostStrength / 1000f).coerceIn(0f, 1f)
         val applyBass = bassAmt > 0.005f
-        val bassShelfGain = bassAmt * 1.45f // ~+7.8 dB sub-bass warmth & punch
+        val bassShelfGain = bassAmt * 1.45f
         val mudCutAmt = bassAmt * 0.14f
         val bassHeadroom = if (applyBass) 1f / (1f + 0.14f * bassAmt) else 1f
-
-        val twoPiOverSr = (2.0 * PI / sampleRate).toFloat()
-        val bassAlpha = (twoPiOverSr * 105f).let { w -> w / (1f + w) }
-        val mudAlpha = (twoPiOverSr * 240f).let { w -> w / (1f + w) }
-        val crossLpAlpha = (twoPiOverSr * 1900f).let { w -> w / (1f + w) }
 
         val virtAmt = if (spatialEnabled && !mono && channels == 2) {
             (spatialStrength / 1000f).coerceIn(0f, 1f)
@@ -170,23 +210,27 @@ object VolnaStereoDspProcessor : BaseAudioProcessor() {
         val stereoWidth = 1f + virtAmt * 0.68f
         val crossfeedMix = virtAmt * 0.15f
         val spatialHeadroom = if (applySpatial) 1f / (1f + 0.10f * virtAmt) else 1f
-        val delaySamples = (sampleRate * 0.00032f).toInt().coerceIn(6, CROSSFEED_BUF_SIZE - 2)
-
-        var sumSq = 0.0
-        var lowPassSum = 0.0
-        var diffSum = 0.0
-        var prevSample = 0f
-        var frameCount = 0
 
         val normGain = if (norm) smoothedNormGain else 1f
         val extraHeadroom = bassHeadroom * spatialHeadroom
         val combinedGainL = leftGainBase * baseDbGain * normGain * extraHeadroom
         val combinedGainR = rightGainBase * baseDbGain * normGain * extraHeadroom
 
+        val meterActive = _meter.subscriptionCount.value > 0
+        val sampleAudio = norm || meterActive
+
+        var sumSq = 0f
+        var lowPassSum = 0f
+        var diffSum = 0f
+        var prevSample = 0f
+        var frameCount = 0
+
         if (channels == 2) {
-            while (inputBuffer.remaining() >= 4) {
-                val rawL = inputBuffer.short.toFloat() / 32768f
-                val rawR = inputBuffer.short.toFloat() / 32768f
+            val frames = remaining shr 2
+            frameCount = frames
+            for (i in 0 until frames) {
+                val rawL = inputBuffer.short * INV_SHORT_MAX
+                val rawR = inputBuffer.short * INV_SHORT_MAX
 
                 var inL: Float
                 var inR: Float
@@ -199,32 +243,28 @@ object VolnaStereoDspProcessor : BaseAudioProcessor() {
                     inR = rawR
                 }
 
-                // 1) Low-Shelf Sub-Bass Boost + Tight Mid-Bass Clarity
                 if (applyBass) {
                     bassLpL += bassAlpha * (inL - bassLpL)
                     bassLpR += bassAlpha * (inR - bassLpR)
                     mudLpL += mudAlpha * (inL - mudLpL)
                     mudLpR += mudAlpha * (inR - mudLpR)
 
-                    val upperBassL = mudLpL - bassLpL
-                    val upperBassR = mudLpR - bassLpR
-                    inL += bassLpL * bassShelfGain - upperBassL * mudCutAmt
-                    inR += bassLpR * bassShelfGain - upperBassR * mudCutAmt
+                    inL += bassLpL * bassShelfGain - (mudLpL - bassLpL) * mudCutAmt
+                    inR += bassLpR * bassShelfGain - (mudLpR - bassLpR) * mudCutAmt
                 }
 
-                // 2) 3D Spatializer: Mid-Side width + head-shadowed acoustic crossfeed
                 if (applySpatial) {
                     val mid = (inL + inR) * 0.5f
                     val side = (inL - inR) * 0.5f * stereoWidth
                     val widenedL = mid + side
                     val widenedR = mid - side
 
-                    val readIdx = (delayWriteIdx - delaySamples + CROSSFEED_BUF_SIZE) % CROSSFEED_BUF_SIZE
+                    val readIdx = (delayWriteIdx - delaySamples) and CROSSFEED_MASK
                     val delL = delayBufL[readIdx]
                     val delR = delayBufR[readIdx]
                     delayBufL[delayWriteIdx] = widenedL
                     delayBufR[delayWriteIdx] = widenedR
-                    delayWriteIdx = (delayWriteIdx + 1) % CROSSFEED_BUF_SIZE
+                    delayWriteIdx = (delayWriteIdx + 1) and CROSSFEED_MASK
 
                     crossLpL += crossLpAlpha * (delR - crossLpL)
                     crossLpR += crossLpAlpha * (delL - crossLpR)
@@ -238,30 +278,35 @@ object VolnaStereoDspProcessor : BaseAudioProcessor() {
                 outputBuffer.putShort((outL * 32767f).toInt().coerceIn(-32768, 32767).toShort())
                 outputBuffer.putShort((outR * 32767f).toInt().coerceIn(-32768, 32767).toShort())
 
-                val midMono = (outL + outR) * 0.5f
-                sumSq += (midMono * midMono).toDouble()
-                val delta = midMono - prevSample
-                prevSample = midMono
-                lowPassSum += abs(midMono).toDouble()
-                diffSum += abs(delta).toDouble()
-                frameCount++
+                if (sampleAudio) {
+                    val midMono = (outL + outR) * 0.5f
+                    sumSq += midMono * midMono
+                    val delta = midMono - prevSample
+                    prevSample = midMono
+                    lowPassSum += abs(midMono)
+                    diffSum += abs(delta)
+                }
             }
         } else {
-            while (inputBuffer.remaining() >= 2) {
-                var raw = inputBuffer.short.toFloat() / 32768f
+            val frames = remaining shr 1
+            frameCount = frames
+            val monoGain = baseDbGain * normGain * bassHeadroom
+            for (i in 0 until frames) {
+                var raw = inputBuffer.short * INV_SHORT_MAX
                 if (applyBass) {
                     bassLpL += bassAlpha * (raw - bassLpL)
                     mudLpL += mudAlpha * (raw - mudLpL)
                     raw += bassLpL * bassShelfGain - (mudLpL - bassLpL) * mudCutAmt
                 }
-                val out = softLimit(raw * baseDbGain * normGain * bassHeadroom)
+                val out = softLimit(raw * monoGain)
                 outputBuffer.putShort((out * 32767f).toInt().coerceIn(-32768, 32767).toShort())
-                sumSq += (out * out).toDouble()
-                val delta = out - prevSample
-                prevSample = out
-                lowPassSum += abs(out).toDouble()
-                diffSum += abs(delta).toDouble()
-                frameCount++
+                if (sampleAudio) {
+                    sumSq += out * out
+                    val delta = out - prevSample
+                    prevSample = out
+                    lowPassSum += abs(out)
+                    diffSum += abs(delta)
+                }
             }
         }
 
@@ -270,43 +315,44 @@ object VolnaStereoDspProcessor : BaseAudioProcessor() {
         }
         outputBuffer.flip()
 
-        if (frameCount > 0) {
-            val rms = sqrt(sumSq / frameCount).toFloat().coerceIn(0f, 1f)
+        if (frameCount > 0 && sampleAudio) {
+            val invFrames = 1f / frameCount
             if (norm) {
+                val rms = sqrt(sumSq * invFrames).coerceIn(0f, 1f)
                 val targetGain = if (rms > 0.015f) (0.24f / rms).coerceIn(0.65f, 1.85f) else 1f
                 smoothedNormGain = smoothedNormGain * 0.94f + targetGain * 0.06f
             } else {
                 smoothedNormGain = 1f
             }
 
-            val now = System.currentTimeMillis()
-            if (_meter.subscriptionCount.value > 0 && now - lastMeterUpdateMs >= 42L) {
-                lastMeterUpdateMs = now
-                val rawEnergy = (lowPassSum / frameCount).toFloat() * 2.4f
-                val highDelta = (diffSum / frameCount).toFloat() * 3.2f
-                val bassRaw = (rawEnergy - highDelta * 0.35f).coerceIn(0f, 1f)
-                val midRaw = (rawEnergy * 0.65f + highDelta * 0.55f).coerceIn(0f, 1f)
+            if (meterActive) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastMeterUpdateMs >= 40L) {
+                    lastMeterUpdateMs = now
+                    val rawEnergy = (lowPassSum * invFrames) * 2.4f
+                    val highDelta = (diffSum * invFrames) * 3.2f
+                    val bassRaw = (rawEnergy - highDelta * 0.35f).coerceIn(0f, 1f)
+                    val midRaw = (rawEnergy * 0.65f + highDelta * 0.55f).coerceIn(0f, 1f)
 
-                smoothedBass = max(bassRaw, smoothedBass * 0.72f)
-                smoothedMid = max(midRaw, smoothedMid * 0.74f)
-                val peak = max(smoothedBass, smoothedMid).coerceIn(0f, 1f)
+                    smoothedBass = max(bassRaw, smoothedBass * 0.72f)
+                    smoothedMid = max(midRaw, smoothedMid * 0.74f)
+                    val peak = max(smoothedBass, smoothedMid).coerceIn(0f, 1f)
 
-                val bars = List(12) { i ->
-                    val phase = i / 11f
-                    val shaped = when {
-                        i < 4 -> smoothedBass * (0.85f + 0.15f * (1f - phase))
-                        i < 8 -> (smoothedBass * 0.45f + smoothedMid * 0.65f)
-                        else -> smoothedMid * (0.70f + 0.30f * phase)
+                    val barsList = ArrayList<Float>(BAR_COUNT)
+                    for (i in 0 until BAR_COUNT) {
+                        val v = (smoothedBass * barLowWeights[i] + smoothedMid * barMidWeights[i]).coerceIn(0.06f, 1f)
+                        barsList.add(v)
                     }
-                    shaped.coerceIn(0.06f, 1f)
+                    _meter.value = AudioMeterSnapshot(
+                        bassEnergy = smoothedBass,
+                        midEnergy = smoothedMid,
+                        peakEnergy = peak,
+                        bars = barsList
+                    )
                 }
-                _meter.value = AudioMeterSnapshot(
-                    bassEnergy = smoothedBass,
-                    midEnergy = smoothedMid,
-                    peakEnergy = peak,
-                    bars = bars
-                )
             }
+        } else if (!norm) {
+            smoothedNormGain = 1f
         }
     }
 

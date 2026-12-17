@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.MusicRepository
+import com.example.data.StorageBreakdown
 import com.example.data.local.DeviceEqProfile
 import com.example.data.local.VolnaSettingsState
 import com.example.data.local.parseDeviceEqProfilesJson
@@ -25,6 +26,7 @@ import com.example.data.model.TrackSource
 import com.example.data.model.VolnaWrappedSummary
 import com.example.data.model.buildWrappedSummary
 import com.example.data.remote.SpotifyPkceHelper
+import com.example.data.remote.WikipediaArtistInfo
 import com.example.widget.VolnaWidgetUpdater
 import com.example.player.AudioCapabilitiesInspector
 import com.example.player.AudioCapabilitiesReport
@@ -95,8 +97,21 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     val isSearchingLyrics: StateFlow<Boolean> = _isSearchingLyrics.asStateFlow()
     private val autoLyricsAttemptedIds = java.util.Collections.synchronizedSet(HashSet<String>())
 
+    private val _artistWikiInfo = MutableStateFlow<WikipediaArtistInfo?>(null)
+    val artistWikiInfo: StateFlow<WikipediaArtistInfo?> = _artistWikiInfo.asStateFlow()
+    private val _isLoadingArtistWiki = MutableStateFlow(false)
+    val isLoadingArtistWiki: StateFlow<Boolean> = _isLoadingArtistWiki.asStateFlow()
+
+    private val _trackWikiInfo = MutableStateFlow<WikipediaArtistInfo?>(null)
+    val trackWikiInfo: StateFlow<WikipediaArtistInfo?> = _trackWikiInfo.asStateFlow()
+    private val _isLoadingTrackWiki = MutableStateFlow(false)
+    val isLoadingTrackWiki: StateFlow<Boolean> = _isLoadingTrackWiki.asStateFlow()
+
     private val _offlineStorageBytes = MutableStateFlow(0L)
     val offlineStorageBytes: StateFlow<Long> = _offlineStorageBytes.asStateFlow()
+
+    private val _storageBreakdown = MutableStateFlow(StorageBreakdown())
+    val storageBreakdown: StateFlow<StorageBreakdown> = _storageBreakdown.asStateFlow()
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
@@ -122,6 +137,14 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val playbackState: StateFlow<PlaybackUiState> = playerManager.uiState
+    val playbackMetadataState: StateFlow<PlaybackUiState> = playerManager.uiState
+        .map { it.copy(positionMs = 0L) }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            playerManager.uiState.value.copy(positionMs = 0L)
+        )
     val playbackProgress: StateFlow<PlaybackProgress> = playerManager.progress
     val audioEffectsState: StateFlow<AudioEffectsState> = AudioEffectsManager.state
     val audioMeter: StateFlow<AudioMeterSnapshot> = VolnaStereoDspProcessor.meter
@@ -140,9 +163,18 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     private val _hasLoadedSettings = MutableStateFlow(false)
     val hasLoadedSettings: StateFlow<Boolean> = _hasLoadedSettings.asStateFlow()
 
+    private val _onboardingJustCompleted = MutableStateFlow(false)
+    val onboardingJustCompleted: StateFlow<Boolean> = _onboardingJustCompleted.asStateFlow()
+
+    val loadedSettingsState: StateFlow<VolnaSettingsState?> = repository.settingsFlow.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        null
+    )
+
     val settingsState: StateFlow<VolnaSettingsState> = repository.settingsFlow.stateIn(
         viewModelScope,
-        SharingStarted.WhileSubscribed(5000),
+        SharingStarted.Eagerly,
         VolnaSettingsState()
     )
 
@@ -255,12 +287,17 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery,
         visibilityConfigFlow
     ) { localTracks, spotifyMatches, filter, query, config ->
-        val merged = if (query.isBlank()) {
+        val preparedTokens = prepareSearchQuery(query)
+        val merged = if (preparedTokens.isEmpty()) {
             localTracks
         } else {
-            val filteredLocal = localTracks.filter { matchesTrackQuery(it, query) }
-            val filteredSpotify = spotifyMatches.filter { matchesTrackQuery(it, query) }
-            (filteredLocal + filteredSpotify).distinctBy { it.id }
+            val filteredLocal = localTracks.filter { matchesPreparedQuery(it, preparedTokens) }
+            if (spotifyMatches.isEmpty()) {
+                filteredLocal
+            } else {
+                val filteredSpotify = spotifyMatches.filter { matchesPreparedQuery(it, preparedTokens) }
+                (filteredLocal + filteredSpotify).distinctBy { it.id }
+            }
         }
         applyFilter(applyUserVisibilityFilters(merged, config), filter)
     }.flowOn(Dispatchers.Default)
@@ -317,13 +354,18 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     val folderGroups: StateFlow<List<FolderGroup>> = sortedAllTracks.map { list ->
         list.groupBy { track ->
             val raw = track.localCachePath ?: track.streamUri ?: ""
-            val decoded = runCatching { Uri.decode(raw) }.getOrDefault(raw)
             when {
                 track.sourceType == TrackSource.SPOTIFY -> "Spotify"
                 track.sourceType == TrackSource.BUNDLED -> "Volna Collection"
                 raw.startsWith("content://media/") -> "Память устройства"
-                decoded.contains("/") -> decoded.substringBeforeLast('/').substringAfterLast('/').ifBlank { "Local" }
-                else -> "Local Audio"
+                else -> {
+                    val decoded = if ('%' in raw) runCatching { Uri.decode(raw) }.getOrDefault(raw) else raw
+                    if ('/' in decoded) {
+                        decoded.substringBeforeLast('/').substringAfterLast('/').ifBlank { "Local" }
+                    } else {
+                        "Local Audio"
+                    }
+                }
             }
         }.entries.map { (folderName, items) ->
             FolderGroup(
@@ -382,10 +424,10 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         bluetoothMonitor.start()
         refreshAudioCapabilities()
         viewModelScope.launch(safeHandler) {
-            repository.ensureSeeded()
-            refreshOfflineStorageSize()
             val saved = repository.settingsFlow.first()
             _hasLoadedSettings.value = true
+            repository.ensureSeeded()
+            refreshOfflineStorageSize()
             val preset = runCatching { EqPreset.valueOf(saved.eqPresetName) }.getOrDefault(EqPreset.NORMAL)
             AudioEffectsManager.restorePersistedSettings(
                 eqEnabled = saved.eqEnabled,
@@ -399,7 +441,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 monoAudioEnabled = saved.monoAudioEnabled,
                 normalizeVolumeEnabled = saved.normalizeVolumeEnabled,
                 skipSilenceEnabled = saved.skipSilenceEnabled,
-                audioPitch = saved.audioPitch
+                audioPitch = saved.audioPitch,
+                bassBoostEnabled = saved.bassBoostEnabled,
+                bandLevelsMillibels = saved.eqBandLevelsMillibels
             )
             playerManager.setCrossfadeSeconds(saved.crossfadeSec)
             playerManager.setCrossfadeCurve(saved.crossfadeCurve)
@@ -545,6 +589,32 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun observePlaylistById(playlistId: String): Flow<Playlist?> =
         playlists.map { list -> list.find { it.id == playlistId } }
 
+    fun loadArtistWikipediaInfo(artistName: String) {
+        if (artistName.isBlank()) return
+        viewModelScope.launch(safeHandler) {
+            _isLoadingArtistWiki.value = true
+            _artistWikiInfo.value = null
+            _artistWikiInfo.value = repository.fetchArtistWikipediaInfo(
+                artistName = artistName,
+                isEnglish = strings().isEnglish
+            )
+            _isLoadingArtistWiki.value = false
+        }
+    }
+
+    fun loadTrackWikipediaInfo(track: Track) {
+        viewModelScope.launch(safeHandler) {
+            _isLoadingTrackWiki.value = true
+            _trackWikiInfo.value = null
+            _trackWikiInfo.value = repository.fetchTrackWikipediaInfo(
+                trackTitle = track.title,
+                artistName = track.artist,
+                isEnglish = strings().isEnglish
+            )
+            _isLoadingTrackWiki.value = false
+        }
+    }
+
     fun getSmartMixTracks(type: SmartMixType): List<Track> {
         val all = allTracks.value
         return when (type) {
@@ -567,6 +637,14 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun submitSearchQuery(query: String) {
+        _searchQuery.value = query
+        val trimmed = query.trim()
+        if (trimmed.length >= 2 && trimmed !in _recentSearches.value) {
+            _recentSearches.value = (listOf(trimmed) + _recentSearches.value).take(6)
+        }
     }
 
     fun setSearchFilter(filter: LibraryFilter) {
@@ -690,7 +768,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 loudnessEnabled = fx.loudnessEnabled,
                 loudnessGainMb = fx.loudnessGainMb,
                 virtualizerEnabled = fx.virtualizerEnabled,
-                virtualizerStrength = fx.virtualizerStrength
+                virtualizerStrength = fx.virtualizerStrength,
+                bassBoostEnabled = fx.bassBoostEnabled,
+                bandLevelsMillibels = fx.bandLevelsMillibels
             )
         }
     }
@@ -710,6 +790,12 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     fun setEqBandLevel(bandIndex: Int, millibels: Int) {
         AudioEffectsManager.setBandLevel(bandIndex, millibels)
         persistEffects()
+    }
+
+    fun setBassBoostEnabled(enabled: Boolean) {
+        AudioEffectsManager.setBassBoostEnabled(enabled)
+        persistEffects()
+        emitToast(strings().toastEqChanged, kind = VolnaToastKind.INFO)
     }
 
     fun setBassBoost(strength: Int) {
@@ -934,9 +1020,24 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearCoverArtCache() {
+        viewModelScope.launch(safeHandler) {
+            val freed = repository.clearCoverArtCache()
+            refreshOfflineStorageSize()
+            val mb = String.format(Locale.US, "%.1f", freed / (1024.0 * 1024.0))
+            emitToast(
+                if (strings().isEnglish) "Cleared cover cache ($mb MB)"
+                else "Кэш обложек очищен ($mb МБ)",
+                kind = VolnaToastKind.DELETE
+            )
+        }
+    }
+
     fun refreshOfflineStorageSize() {
         viewModelScope.launch(safeHandler) {
-            _offlineStorageBytes.value = repository.getOfflineStorageBytes()
+            val breakdown = repository.getStorageBreakdown()
+            _storageBreakdown.value = breakdown
+            _offlineStorageBytes.value = breakdown.offlineAudioBytes + breakdown.bundledAudioBytes
         }
     }
 
@@ -1578,9 +1679,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun startSpotifyLogin() {
+    fun startSpotifyLogin(forceDialog: Boolean = false) {
         viewModelScope.launch(safeHandler) {
-            repository.startSpotifyLogin()
+            repository.startSpotifyLogin(forceDialog = forceDialog)
                 .onSuccess { uri ->
                     SpotifyPkceHelper.launchAuthFlow(getApplication(), uri)
                 }
@@ -1638,7 +1739,33 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setCustomProfileName(name: String) {
+        viewModelScope.launch(safeHandler) {
+            repository.prefs.setCustomProfileName(name)
+            emitToast(strings().profileSavedToast, kind = VolnaToastKind.SUCCESS)
+        }
+    }
+
+    fun updateCustomAvatarFromUri(uri: Uri) {
+        viewModelScope.launch(safeHandler) {
+            val savedUri = repository.copyProfileAvatarFromUri(uri)
+            if (savedUri != null) {
+                repository.prefs.setCustomProfileAvatarUri(savedUri)
+                emitToast(strings().profileSavedToast, kind = VolnaToastKind.SUCCESS)
+            }
+        }
+    }
+
+    fun clearCustomAvatar() {
+        viewModelScope.launch(safeHandler) {
+            repository.deleteCustomAvatarFiles()
+            repository.prefs.setCustomProfileAvatarUri(null)
+            emitToast(strings().profileSavedToast, kind = VolnaToastKind.INFO)
+        }
+    }
+
     fun setHasCompletedOnboarding(completed: Boolean) {
+        _onboardingJustCompleted.value = completed
         viewModelScope.launch(safeHandler) {
             repository.prefs.setHasCompletedOnboarding(completed)
         }
@@ -1646,6 +1773,21 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPlaylistCoverZoomOnPause(enabled: Boolean) {
         viewModelScope.launch(safeHandler) { repository.prefs.setPlaylistCoverZoomOnPause(enabled) }
+    }
+
+    fun setPlayerVisualizerEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setPlayerVisualizerEnabled(enabled) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
+    }
+
+    fun setPlayerVisualizerStyle(style: String) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setPlayerVisualizerStyle(style) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.SUCCESS)
+    }
+
+    fun setMotionBlurEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setMotionBlurEnabled(enabled) }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
     }
 
     fun setCustomSpotifyClientId(clientId: String) {
@@ -1664,13 +1806,13 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveClientIdAndConnectSpotify(clientId: String) {
+    fun saveClientIdAndConnectSpotify(clientId: String, forceDialog: Boolean = false) {
         viewModelScope.launch(safeHandler) {
             val cleaned = clientId.trim()
             if (cleaned.isNotBlank()) {
                 repository.prefs.setCustomSpotifyClientId(cleaned)
             }
-            repository.startSpotifyLogin()
+            repository.startSpotifyLogin(forceDialog = forceDialog)
                 .onSuccess { uri ->
                     SpotifyPkceHelper.launchAuthFlow(getApplication(), uri)
                 }
@@ -1687,18 +1829,30 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         tracks: List<Track>,
         config: VisibilityFilterConfig
     ): List<Track> {
+        if (!config.hideBundledDemoTracks && !config.hideShortTracksEnabled && config.excludedFolderHints.isEmpty()) {
+            return tracks
+        }
         val minDurationMs = config.minTrackDurationSec * 1000L
-        val excluded = config.excludedFolderHints
-            .map { it.trim().lowercase() }
-            .filter { it.isNotBlank() }
+        val excluded = if (config.excludedFolderHints.isEmpty()) {
+            emptyList()
+        } else {
+            config.excludedFolderHints.mapNotNull { hint ->
+                val cleaned = hint.trim().lowercase(Locale.ROOT)
+                cleaned.ifBlank { null }
+            }
+        }
+        if (!config.hideBundledDemoTracks && !config.hideShortTracksEnabled && excluded.isEmpty()) {
+            return tracks
+        }
         return tracks.filter { track ->
             val demoAllowed = !(config.hideBundledDemoTracks && track.sourceType == TrackSource.BUNDLED)
             val durationAllowed = !config.hideShortTracksEnabled ||
                 track.durationMs <= 0L ||
                 track.durationMs >= minDurationMs
-            val pathStr = (track.localCachePath ?: track.streamUri ?: "").lowercase()
-            val folderAllowed = excluded.isEmpty() || track.sourceType != TrackSource.LOCAL_FILE ||
+            val folderAllowed = excluded.isEmpty() || track.sourceType != TrackSource.LOCAL_FILE || run {
+                val pathStr = (track.localCachePath ?: track.streamUri ?: "").lowercase(Locale.ROOT)
                 excluded.none { hint -> pathStr.contains(hint) }
+            }
             demoAllowed && durationAllowed && folderAllowed
         }
     }
@@ -1734,21 +1888,58 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
     }
 }
 
+private val MULTI_SPACE_REGEX = Regex("\\s+")
+
 internal fun matchesTrackQuery(track: Track, rawQuery: String): Boolean {
+    val prepared = prepareSearchQuery(rawQuery)
+    return if (prepared.isEmpty()) true else matchesPreparedQuery(track, prepared)
+}
+
+private fun prepareSearchQuery(rawQuery: String): List<List<String>> {
     val clean = normalizeSearchToken(rawQuery)
-    if (clean.isBlank()) return true
-    val tokens = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
-    val haystack = buildString {
-        append(normalizeSearchToken(track.title)).append(' ')
-        append(normalizeSearchToken(track.artist)).append(' ')
-        append(normalizeSearchToken(track.album)).append(' ')
-        append(normalizeSearchToken(track.genreTag)).append(' ')
-        append(normalizeSearchToken(track.audioFormat)).append(' ')
-        if (!track.lyrics.isNullOrBlank()) {
-            append(normalizeSearchToken(track.lyrics))
+    if (clean.isBlank()) return emptyList()
+    return clean.split(MULTI_SPACE_REGEX)
+        .filter { it.isNotBlank() }
+        .map { expandSearchAliases(it) }
+}
+
+private fun matchesPreparedQuery(track: Track, tokenVariants: List<List<String>>): Boolean {
+    val normTitle = normalizeSearchToken(track.title)
+    val normArtist = normalizeSearchToken(track.artist)
+    val normAlbum = normalizeSearchToken(track.album)
+    val normGenre = normalizeSearchToken(track.genreTag)
+    val normFormat = normalizeSearchToken(track.audioFormat)
+    var normLyrics: String? = null
+
+    return tokenVariants.all { variants ->
+        variants.any { variant ->
+            normTitle.contains(variant) ||
+                normArtist.contains(variant) ||
+                normAlbum.contains(variant) ||
+                normGenre.contains(variant) ||
+                normFormat.contains(variant) ||
+                run {
+                    val rawLyrics = track.lyrics
+                    if (rawLyrics.isNullOrBlank()) {
+                        false
+                    } else {
+                        val lyrics = normLyrics ?: normalizeSearchToken(rawLyrics).also { normLyrics = it }
+                        lyrics.contains(variant)
+                    }
+                }
         }
     }
-    return tokens.all { token -> haystack.contains(token) }
+}
+
+private fun expandSearchAliases(token: String): List<String> = when (token) {
+    "акустика", "акустический", "acoustic" -> listOf("акустик", "acoustic", "чиллаут")
+    "чиллаут", "чилл", "chillout", "chill" -> listOf("чилл", "chill", "lo-fi")
+    "лоу-фай", "лоуфай", "lofi", "lo-fi" -> listOf("lo-fi", "lofi", "лоу-фай", "чилл")
+    "синт", "синтвейв", "ретровейв", "synth", "synthwave" -> listOf("синт", "synth", "ретровейв")
+    "эмбиент", "ambient" -> listOf("эмби", "ambient")
+    "электроника", "electronic", "electro" -> listOf("электр", "electronic", "синт")
+    "lossless", "hi-res", "hires", "flac" -> listOf("flac", "wav", "alac", "opus", "352")
+    else -> listOf(token)
 }
 
 private fun normalizeSearchToken(text: String): String =

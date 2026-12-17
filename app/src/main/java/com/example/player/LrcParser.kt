@@ -19,13 +19,26 @@ data class ParsedLrc(
 ) {
     fun findActiveLineIndex(positionMs: Long): Int {
         if (!isSynced || lines.isEmpty()) return -1
+        var lo = 0
+        var hi = lines.size - 1
         var active = -1
-        for (i in lines.indices) {
-            val line = lines[i]
-            if (line.hasTimestamp && line.timestampMs <= positionMs) {
-                active = i
-            } else if (line.hasTimestamp && line.timestampMs > positionMs) {
-                break
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            val line = lines[mid]
+            if (!line.hasTimestamp) {
+                // Fallback linear search if untimed lines are interspersed
+                for (i in lines.indices) {
+                    val item = lines[i]
+                    if (item.hasTimestamp && item.timestampMs <= positionMs) active = i
+                    else if (item.hasTimestamp && item.timestampMs > positionMs) break
+                }
+                return active
+            }
+            if (line.timestampMs <= positionMs) {
+                active = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
             }
         }
         return active

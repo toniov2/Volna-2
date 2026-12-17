@@ -36,6 +36,7 @@ data class AudioEffectsState(
     val bandFreqLabels: List<String> = listOf("60 Гц", "230 Гц", "910 Гц", "3.6 кГц", "14 кГц"),
     val minMillibels: Int = -1500,
     val maxMillibels: Int = 1500,
+    val bassBoostEnabled: Boolean = false,
     val bassBoostStrength: Int = 0,
     val loudnessEnabled: Boolean = false,
     val loudnessGainMb: Int = 400,
@@ -76,7 +77,9 @@ object AudioEffectsManager {
         monoAudioEnabled: Boolean = false,
         normalizeVolumeEnabled: Boolean = false,
         skipSilenceEnabled: Boolean = false,
-        audioPitch: Float = 1.0f
+        audioPitch: Float = 1.0f,
+        bassBoostEnabled: Boolean = bassStrength > 0,
+        bandLevelsMillibels: List<Int>? = null
     ) {
         val safeBalance = stereoBalance.coerceIn(-1f, 1f)
         val safePitch = audioPitch.coerceIn(0.75f, 1.25f)
@@ -86,18 +89,24 @@ object AudioEffectsManager {
             balance = safeBalance,
             mono = monoAudioEnabled,
             normalize = normalizeVolumeEnabled,
-            bassStrength = if (eqEnabled) safeBass else 0,
+            bassStrength = if (eqEnabled && bassBoostEnabled) safeBass else 0,
             spatial3dEnabled = virtualizerEnabled,
             spatial3dStrength = safeVirt
         )
         _state.update { s ->
-            val levels = List(s.bandLevelsMillibels.size) { idx ->
+            val fallbackLevels = List(s.bandLevelsMillibels.size) { idx ->
                 preset.bandOffsetsDb.getOrElse(idx) { 0 }.coerceIn(s.minMillibels, s.maxMillibels)
+            }
+            val levels = if (bandLevelsMillibels != null && bandLevelsMillibels.size == s.bandLevelsMillibels.size) {
+                bandLevelsMillibels.map { it.coerceIn(s.minMillibels, s.maxMillibels) }
+            } else {
+                fallbackLevels
             }
             s.copy(
                 isEnabled = eqEnabled,
                 selectedPreset = preset,
                 bandLevelsMillibels = levels,
+                bassBoostEnabled = bassBoostEnabled,
                 bassBoostStrength = safeBass,
                 loudnessEnabled = loudnessEnabled,
                 loudnessGainMb = loudnessGainMb.coerceIn(0, 1500),
@@ -121,6 +130,7 @@ object AudioEffectsManager {
             presetName = s.selectedPreset.name,
             bandLevelsMillibels = s.bandLevelsMillibels,
             bassBoostStrength = s.bassBoostStrength,
+            bassBoostEnabled = s.bassBoostEnabled,
             loudnessEnabled = s.loudnessEnabled,
             loudnessGainMb = s.loudnessGainMb,
             virtualizerEnabled = s.virtualizerEnabled,
@@ -136,11 +146,12 @@ object AudioEffectsManager {
         val safeBalance = profile.stereoBalance.coerceIn(-1f, 1f)
         val safeBass = profile.bassBoostStrength.coerceIn(0, 1000)
         val safeVirt = profile.virtualizerStrength.coerceIn(0, 1000)
+        val bassOn = profile.bassBoostEnabled
         VolnaStereoDspProcessor.updateSettings(
             balance = safeBalance,
             mono = profile.monoAudioEnabled,
             normalize = profile.normalizeVolumeEnabled,
-            bassStrength = if (profile.eqEnabled) safeBass else 0,
+            bassStrength = if (profile.eqEnabled && bassOn) safeBass else 0,
             spatial3dEnabled = profile.virtualizerEnabled,
             spatial3dStrength = safeVirt
         )
@@ -154,6 +165,7 @@ object AudioEffectsManager {
                 isEnabled = profile.eqEnabled,
                 selectedPreset = preset,
                 bandLevelsMillibels = levels,
+                bassBoostEnabled = bassOn,
                 bassBoostStrength = safeBass,
                 loudnessEnabled = profile.loudnessEnabled,
                 loudnessGainMb = profile.loudnessGainMb.coerceIn(0, 1500),
@@ -248,14 +260,15 @@ object AudioEffectsManager {
     fun setEnabled(enabled: Boolean) {
         _state.update { s ->
             VolnaStereoDspProcessor.updateSettings(
-                bassStrength = if (enabled) s.bassBoostStrength else 0
+                bassStrength = if (enabled && s.bassBoostEnabled) s.bassBoostStrength else 0
             )
             s.copy(isEnabled = enabled)
         }
         scope.launch {
             runCatching {
+                val s = _state.value
                 equalizer?.enabled = enabled
-                bassBoost?.enabled = enabled
+                bassBoost?.enabled = enabled && s.bassBoostEnabled
                 if (enabled) applyCurrentSettingsInternal()
             }
         }
@@ -269,8 +282,10 @@ object AudioEffectsManager {
             }
             val spatialOn = if (preset == EqPreset.SPATIAL_3D) true else s.virtualizerEnabled
             val spatialStr = if (preset == EqPreset.SPATIAL_3D) s.virtualizerStrength.coerceAtLeast(650) else s.virtualizerStrength
+            val bassOn = preset.bassStrength > 0
+            val bassStr = if (bassOn) preset.bassStrength else s.bassBoostStrength
             VolnaStereoDspProcessor.updateSettings(
-                bassStrength = preset.bassStrength,
+                bassStrength = if (bassOn) bassStr else 0,
                 spatial3dEnabled = spatialOn,
                 spatial3dStrength = spatialStr
             )
@@ -278,7 +293,8 @@ object AudioEffectsManager {
                 isEnabled = true,
                 selectedPreset = preset,
                 bandLevelsMillibels = levels,
-                bassBoostStrength = preset.bassStrength,
+                bassBoostEnabled = bassOn,
+                bassBoostStrength = bassStr,
                 virtualizerEnabled = spatialOn,
                 virtualizerStrength = spatialStr
             )
@@ -298,10 +314,27 @@ object AudioEffectsManager {
         scope.launch { applyCurrentSettingsInternal() }
     }
 
+    fun setBassBoostEnabled(enabled: Boolean) {
+        _state.update { s ->
+            val effectiveStrength = if (enabled && s.bassBoostStrength <= 0) 520 else s.bassBoostStrength
+            val effectiveEqEnabled = if (enabled) true else s.isEnabled
+            VolnaStereoDspProcessor.updateSettings(
+                bassStrength = if (effectiveEqEnabled && enabled) effectiveStrength else 0
+            )
+            s.copy(
+                isEnabled = effectiveEqEnabled,
+                bassBoostEnabled = enabled,
+                bassBoostStrength = effectiveStrength
+            )
+        }
+        scope.launch { applyCurrentSettingsInternal() }
+    }
+
     fun setBassBoost(strength: Int) {
         val clamped = strength.coerceIn(0, 1000)
+        val bassOn = clamped > 0
         VolnaStereoDspProcessor.updateSettings(bassStrength = clamped)
-        _state.update { it.copy(isEnabled = true, bassBoostStrength = clamped) }
+        _state.update { it.copy(isEnabled = true, bassBoostEnabled = bassOn, bassBoostStrength = clamped) }
         scope.launch { applyCurrentSettingsInternal() }
     }
 
@@ -317,18 +350,25 @@ object AudioEffectsManager {
     }
 
     fun setVirtualizerEnabled(enabled: Boolean) {
-        VolnaStereoDspProcessor.updateSettings(spatial3dEnabled = enabled)
-        _state.update { it.copy(virtualizerEnabled = enabled) }
+        _state.update { s ->
+            val effectiveStrength = if (enabled && s.virtualizerStrength <= 0) 450 else s.virtualizerStrength
+            VolnaStereoDspProcessor.updateSettings(
+                spatial3dEnabled = enabled,
+                spatial3dStrength = effectiveStrength
+            )
+            s.copy(virtualizerEnabled = enabled, virtualizerStrength = effectiveStrength)
+        }
         scope.launch { applyCurrentSettingsInternal() }
     }
 
     fun setVirtualizerStrength(strength: Int) {
         val clamped = strength.coerceIn(0, 1000)
+        val virtOn = clamped > 0
         VolnaStereoDspProcessor.updateSettings(
-            spatial3dEnabled = true,
+            spatial3dEnabled = virtOn,
             spatial3dStrength = clamped
         )
-        _state.update { it.copy(virtualizerEnabled = true, virtualizerStrength = clamped) }
+        _state.update { it.copy(virtualizerEnabled = virtOn, virtualizerStrength = clamped) }
         scope.launch { applyCurrentSettingsInternal() }
     }
 
@@ -346,9 +386,10 @@ object AudioEffectsManager {
                 }
             }
             bassBoost?.let { bass ->
-                bass.enabled = s.isEnabled
+                val activeBass = s.isEnabled && s.bassBoostEnabled
+                bass.enabled = activeBass
                 if (bass.strengthSupported) {
-                    bass.setStrength(s.bassBoostStrength.toShort())
+                    bass.setStrength((if (activeBass) s.bassBoostStrength else 0).toShort())
                 }
             }
             loudnessEnhancer?.let { le ->
@@ -361,7 +402,7 @@ object AudioEffectsManager {
             virtualizer?.let { virt ->
                 virt.enabled = s.virtualizerEnabled
                 if (virt.strengthSupported) {
-                    virt.setStrength(s.virtualizerStrength.toShort())
+                    virt.setStrength((if (s.virtualizerEnabled) s.virtualizerStrength else 0).toShort())
                 }
             }
         }

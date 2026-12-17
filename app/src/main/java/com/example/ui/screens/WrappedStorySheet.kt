@@ -490,12 +490,22 @@ fun WrappedStoryDialog(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (currentSlide > 0) {
+                            val prevInt = remember { MutableInteractionSource() }
+                            val prevCorner = com.example.ui.components.rememberMorphCornerDp(
+                                interactionSource = prevInt,
+                                idleCorner = 24.dp,
+                                pressedCorner = 12.dp,
+                                label = "wrappedPrevCorner"
+                            )
                             Surface(
                                 onClick = { goToSlide(currentSlide - 1) },
-                                shape = CircleShape,
+                                interactionSource = prevInt,
+                                shape = RoundedCornerShape(prevCorner),
                                 color = Color.White.copy(alpha = 0.14f),
                                 contentColor = Color.White,
-                                modifier = Modifier.minimumInteractiveComponentSize()
+                                modifier = Modifier
+                                    .expressivePressBounce(prevInt, pressedScale = 1.06f)
+                                    .minimumInteractiveComponentSize()
                             ) {
                                 Text(
                                     text = "←",
@@ -504,6 +514,13 @@ fun WrappedStoryDialog(
                                 )
                             }
                         }
+                        val nextInt = remember { MutableInteractionSource() }
+                        val nextCorner = com.example.ui.components.rememberMorphCornerDp(
+                            interactionSource = nextInt,
+                            idleCorner = 24.dp,
+                            pressedCorner = 12.dp,
+                            label = "wrappedNextCorner"
+                        )
                         Surface(
                             onClick = {
                                 if (currentSlide < WRAPPED_SLIDE_COUNT - 1) {
@@ -512,10 +529,12 @@ fun WrappedStoryDialog(
                                     onDismiss()
                                 }
                             },
-                            shape = CircleShape,
+                            interactionSource = nextInt,
+                            shape = RoundedCornerShape(nextCorner),
                             color = accentColor,
                             contentColor = Color(0xFF0A141A),
                             modifier = Modifier
+                                .expressivePressBounce(nextInt, pressedScale = 1.06f)
                                 .minimumInteractiveComponentSize()
                                 .testTag("wrapped_next_button")
                         ) {
@@ -1112,16 +1131,25 @@ private fun WrappedPersonaShareSlide(
             }
         }
 
+        val shareInt = remember { MutableInteractionSource() }
+        val shareCorner = com.example.ui.components.rememberMorphCornerDp(
+            interactionSource = shareInt,
+            idleCorner = 27.dp,
+            pressedCorner = 14.dp,
+            label = "wrappedShareCorner"
+        )
         Button(
             onClick = onShare,
+            interactionSource = shareInt,
             colors = ButtonDefaults.buttonColors(
                 containerColor = accent,
                 contentColor = Color(0xFF0A141A)
             ),
-            shape = CircleShape,
+            shape = RoundedCornerShape(shareCorner),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(54.dp)
+                .expressivePressBounce(shareInt, pressedScale = 1.035f)
                 .testTag("wrapped_share_button")
         ) {
             Icon(Icons.Filled.Share, contentDescription = null)
@@ -1140,8 +1168,8 @@ private fun WrappedMetricCard(
     value: String,
     label: String,
     accent: Color,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(22.dp),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(22.dp)
 ) {
     Surface(
         shape = shape,
@@ -1272,7 +1300,6 @@ fun FloatingWrappedBottomPill(
             IconButton(
                 onClick = onDismiss,
                 modifier = Modifier
-                    .size(40.dp)
                     .minimumInteractiveComponentSize()
                     .testTag("floating_wrapped_dismiss")
             ) {

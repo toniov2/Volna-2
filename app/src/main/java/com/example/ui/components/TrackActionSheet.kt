@@ -2,7 +2,11 @@ package com.example.ui.components
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -400,15 +404,21 @@ private fun SheetActionPill(
     height: androidx.compose.ui.unit.Dp = 54.dp
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cornerDp by animateDpAsState(
+        targetValue = if (isPressed) 14.dp else 27.dp,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+        label = "sheetActionCorner"
+    )
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = CircleShape,
+        shape = RoundedCornerShape(cornerDp),
         color = containerColor,
         contentColor = contentColor,
         modifier = modifier
             .height(height)
-            .expressivePressBounce(interactionSource, pressedScale = 1.04f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.055f)
             .minimumInteractiveComponentSize()
     ) {
         Row(
@@ -443,15 +453,21 @@ private fun SheetIconPill(
     modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cornerDp by animateDpAsState(
+        targetValue = if (isPressed) 14.dp else 27.dp,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+        label = "sheetIconCorner"
+    )
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = CircleShape,
+        shape = RoundedCornerShape(cornerDp),
         color = containerColor,
         contentColor = contentColor,
         modifier = modifier
             .height(54.dp)
-            .expressivePressBounce(interactionSource, pressedScale = 1.06f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.07f)
             .minimumInteractiveComponentSize()
     ) {
         Box(contentAlignment = Alignment.Center) {

@@ -85,7 +85,7 @@ import com.example.data.model.PlaybackUiState
 import com.example.data.model.Track
 import com.example.data.model.TrackBookmark
 import com.example.ui.components.ExpressiveShapeIconButton
-import com.example.ui.components.LocalBottomOverlayPadding
+import com.example.ui.components.LocalSubScreenBottomPadding
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListRow
 import com.example.ui.components.formatDuration
@@ -111,7 +111,7 @@ fun CollectionTracksScreen(
     onAddToQueueNext: (Track) -> Unit = {}
 ) {
     val strings = rememberAppStrings()
-    val bottomOverlayPadding = LocalBottomOverlayPadding.current
+    val bottomOverlayPadding = LocalSubScreenBottomPadding.current
     BackHandler { onBack() }
 
     val lead = tracks.firstOrNull()
@@ -876,8 +876,8 @@ fun ListeningInsightsSheet(
 private fun StatHighlightBox(
     label: String,
     value: String,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(18.dp),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(18.dp)
 ) {
     Surface(
         shape = shape,

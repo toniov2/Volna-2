@@ -613,6 +613,60 @@ interface AppStrings {
     val swipeQueueNextLabel: String
     val swipeFavoriteLabel: String
 
+    // Visualizers, Motion Blur, Storage Breakdown, Onboarding Capabilities & Spotify Guide
+    val settingsVisualizerTitle: String
+    val settingsVisualizerSub: String
+    val settingsVisualizerStyleTitle: String
+    val vizStyleWave: String
+    val vizStyleBars: String
+    val vizStyleAurora: String
+    val settingsMotionBlurTitle: String
+    val settingsMotionBlurSub: String
+    val storageTotalUsedLabel: String
+    val storageOfflineAudioLabel: String
+    val storageBundledAudioLabel: String
+    val storageCoverCacheLabel: String
+    val storageDatabaseLabel: String
+    val storageClearCoversBtn: String
+    val storageClearCoversConfirmTitle: String
+    val storageClearCoversConfirmMsg: String
+    val storageTracksCountLabel: String
+    val aboutInteractiveShapesHint: String
+    val aboutArchitectureTitle: String
+    val onboardingCapabilitiesTitle: String
+    val onboardingCap1Title: String
+    val onboardingCap1Sub: String
+    val onboardingCap2Title: String
+    val onboardingCap2Sub: String
+    val onboardingLimitationsTitle: String
+    val onboardingLim1Text: String
+    val onboardingLim2Text: String
+    val onboardingSpotifyGuideTitle: String
+    val onboardingSpotifyStep1: String
+    val onboardingSpotifyStep2: String
+    val onboardingSpotifyStep3: String
+    val onboardingCopyRedirectBtn: String
+    val onboardingCopiedToast: String
+    val onboardingNextBtn: String
+    val onboardingBackBtn: String
+    val onboardingPageWelcomeLabel: String
+    val onboardingPageLocalLabel: String
+    val onboardingPageSpotifyLabel: String
+    val onboardingPageReadyLabel: String
+    val profileEditBtn: String
+    val profileEditTitle: String
+    val profileNameLabel: String
+    val profileNameHint: String
+    val profilePickPhotoBtn: String
+    val profileRemovePhotoBtn: String
+    val profileSaveBtn: String
+    val profileSavedToast: String
+    val filterResetBtn: String
+    val onboardingAudioPermTitle: String
+    val onboardingAudioPermGranted: String
+    val onboardingAudioPermBtn: String
+    val onboardingSpotifyDevHint: String
+
     fun wrappedMonthName(monthOneBased: Int): String = if (isEnglish) {
         when (monthOneBased) {
             1 -> "January"; 2 -> "February"; 3 -> "March"; 4 -> "April"
@@ -1218,6 +1272,58 @@ object RussianStrings : AppStrings {
     override val undoBtn: String = "Отменить"
     override val swipeQueueNextLabel: String = "Следующий"
     override val swipeFavoriteLabel: String = "Любимый"
+    override val settingsVisualizerTitle: String = "Визуализатор волн в плеере"
+    override val settingsVisualizerSub: String = "Живые звуковые волны прямо в кривой перемотки трека"
+    override val settingsVisualizerStyleTitle: String = "Стиль визуализатора"
+    override val vizStyleWave: String = "Волны"
+    override val vizStyleBars: String = "Эквалайзер"
+    override val vizStyleAurora: String = "Сияние"
+    override val settingsMotionBlurTitle: String = "Размытие в движении"
+    override val settingsMotionBlurSub: String = "Мягкий кинематографичный блюр при смене вкладок и жестах (Android 12+)"
+    override val storageTotalUsedLabel: String = "Занято данными Волны"
+    override val storageOfflineAudioLabel: String = "Офлайн-треки"
+    override val storageBundledAudioLabel: String = "Демо-коллекция"
+    override val storageCoverCacheLabel: String = "Кэш обложек"
+    override val storageDatabaseLabel: String = "Индекс и БД"
+    override val storageClearCoversBtn: String = "Кэш обложек"
+    override val storageClearCoversConfirmTitle: String = "Очистить кэш обложек?"
+    override val storageClearCoversConfirmMsg: String = "Миниатюры обложек будут удалены из кэша и загрузятся заново при просмотре."
+    override val storageTracksCountLabel: String = "файлов"
+    override val aboutInteractiveShapesHint: String = "Нажмите на любую фигуру, чтобы она изменила форму"
+    override val aboutArchitectureTitle: String = "Архитектура и технологии"
+    override val onboardingCapabilitiesTitle: String = "Что умеет Волна прямо сейчас"
+    override val onboardingCap1Title: String = "Hi-Res движок и 64-bit DSP"
+    override val onboardingCap1Sub: String = "FLAC, WAV, OPUS, OGG, MP3, 5-полосный эквалайзер, профили наушников и LRC-тексты."
+    override val onboardingCap2Title: String = "Умная медиатека и миксы"
+    override val onboardingCap2Sub: String = "Автопоиск папок, теги, Итоги года, свайп-жесты и гибкий дизайн Material 3 Expressive."
+    override val onboardingLimitationsTitle: String = "Особенности Spotify и прав"
+    override val onboardingLim1Text: String = "Spotify требует ваш Client ID из Spotify Developer Dashboard. Без входа вся локальная музыка работает без ограничений."
+    override val onboardingLim2Text: String = "Офлайн-загрузка потоков Spotify доступна только для треков с открытым preview или ваших локальных файлов."
+    override val onboardingSpotifyGuideTitle: String = "Как получить Spotify Client ID за 1 минуту"
+    override val onboardingSpotifyStep1: String = "1. Откройте developer.spotify.com/dashboard и нажмите Create app."
+    override val onboardingSpotifyStep2: String = "2. В поле Redirect URI добавьте точно: volna://spotify-callback"
+    override val onboardingSpotifyStep3: String = "3. Скопируйте Client ID из настроек приложения и вставьте в поле ниже."
+    override val onboardingCopyRedirectBtn: String = "Скопировать URI"
+    override val onboardingCopiedToast: String = "Скопировано: volna://spotify-callback"
+    override val onboardingNextBtn: String = "Далее"
+    override val onboardingBackBtn: String = "Назад"
+    override val onboardingPageWelcomeLabel: String = "Знакомство"
+    override val onboardingPageLocalLabel: String = "Медиатека"
+    override val onboardingPageSpotifyLabel: String = "Spotify"
+    override val onboardingPageReadyLabel: String = "Звук"
+    override val profileEditBtn: String = "Изменить"
+    override val profileEditTitle: String = "Редактировать профиль"
+    override val profileNameLabel: String = "Ваше имя"
+    override val profileNameHint: String = "Например: Алексей"
+    override val profilePickPhotoBtn: String = "Выбрать фото"
+    override val profileRemovePhotoBtn: String = "Удалить фото"
+    override val profileSaveBtn: String = "Сохранить"
+    override val profileSavedToast: String = "Профиль обновлён"
+    override val filterResetBtn: String = "Сбросить фильтр"
+    override val onboardingAudioPermTitle: String = "Доступ к памяти устройства"
+    override val onboardingAudioPermGranted: String = "Доступ к аудиотеке разрешён"
+    override val onboardingAudioPermBtn: String = "Разрешить и найти"
+    override val onboardingSpotifyDevHint: String = "4. В Dashboard → User Management добавьте свой email Spotify (для Dev Mode)."
 }
 
 object EnglishStrings : AppStrings {
@@ -1795,6 +1901,58 @@ object EnglishStrings : AppStrings {
     override val undoBtn: String = "Undo"
     override val swipeQueueNextLabel: String = "Play next"
     override val swipeFavoriteLabel: String = "Favorite"
+    override val settingsVisualizerTitle: String = "Player Audio Visualizer"
+    override val settingsVisualizerSub: String = "Live audio-reactive waves integrated right into the seekbar"
+    override val settingsVisualizerStyleTitle: String = "Visualizer Style"
+    override val vizStyleWave: String = "Waves"
+    override val vizStyleBars: String = "Spectrum"
+    override val vizStyleAurora: String = "Aurora"
+    override val settingsMotionBlurTitle: String = "Motion Blur Transitions"
+    override val settingsMotionBlurSub: String = "Subtle cinematic blur during screen switches and gestures (Android 12+)"
+    override val storageTotalUsedLabel: String = "Used by Volna"
+    override val storageOfflineAudioLabel: String = "Offline Audio"
+    override val storageBundledAudioLabel: String = "Demo Audio"
+    override val storageCoverCacheLabel: String = "Cover Cache"
+    override val storageDatabaseLabel: String = "Library DB"
+    override val storageClearCoversBtn: String = "Clear Covers"
+    override val storageClearCoversConfirmTitle: String = "Clear artwork cache?"
+    override val storageClearCoversConfirmMsg: String = "Cached album thumbnails will be removed and reloaded automatically as needed."
+    override val storageTracksCountLabel: String = "files"
+    override val aboutInteractiveShapesHint: String = "Tap any expressive shape to morph it"
+    override val aboutArchitectureTitle: String = "Architecture & Stack"
+    override val onboardingCapabilitiesTitle: String = "What Volna Can Do"
+    override val onboardingCap1Title: String = "Hi-Res Engine & 64-bit DSP"
+    override val onboardingCap1Sub: String = "FLAC, WAV, OPUS, OGG, MP3, 5-band EQ, Bluetooth profiles, and synced .lrc lyrics."
+    override val onboardingCap2Title: String = "Smart Library & Expressive UI"
+    override val onboardingCap2Sub: String = "Watched folders, batch tag editing, Wrapped recap, and fluid Material 3 Expressive motion."
+    override val onboardingLimitationsTitle: String = "Spotify & Access Notes"
+    override val onboardingLim1Text: String = "Spotify login requires your own Developer Client ID via OAuth PKCE. Local Hi-Res playback works 100% offline."
+    override val onboardingLim2Text: String = "Offline downloads apply to your local files and Spotify tracks that provide an audio stream preview."
+    override val onboardingSpotifyGuideTitle: String = "1-Minute Spotify Client ID Setup"
+    override val onboardingSpotifyStep1: String = "1. Open developer.spotify.com/dashboard and choose Create app."
+    override val onboardingSpotifyStep2: String = "2. Set Redirect URI to exact value: volna://spotify-callback"
+    override val onboardingSpotifyStep3: String = "3. Copy the generated Client ID and paste it below."
+    override val onboardingCopyRedirectBtn: String = "Copy URI"
+    override val onboardingCopiedToast: String = "Copied: volna://spotify-callback"
+    override val onboardingNextBtn: String = "Next"
+    override val onboardingBackBtn: String = "Back"
+    override val onboardingPageWelcomeLabel: String = "Welcome"
+    override val onboardingPageLocalLabel: String = "Library"
+    override val onboardingPageSpotifyLabel: String = "Spotify"
+    override val onboardingPageReadyLabel: String = "Sound"
+    override val profileEditBtn: String = "Edit"
+    override val profileEditTitle: String = "Edit Profile"
+    override val profileNameLabel: String = "Display Name"
+    override val profileNameHint: String = "e.g. Alex"
+    override val profilePickPhotoBtn: String = "Choose Photo"
+    override val profileRemovePhotoBtn: String = "Remove Photo"
+    override val profileSaveBtn: String = "Save"
+    override val profileSavedToast: String = "Profile updated"
+    override val filterResetBtn: String = "Reset filter"
+    override val onboardingAudioPermTitle: String = "Device Audio Access"
+    override val onboardingAudioPermGranted: String = "Audio library access granted"
+    override val onboardingAudioPermBtn: String = "Allow & Scan"
+    override val onboardingSpotifyDevHint: String = "4. Add your Spotify email in Dashboard → User Management (required in Dev Mode)."
 }
 
 fun resolveAppStrings(languagePref: String): AppStrings {

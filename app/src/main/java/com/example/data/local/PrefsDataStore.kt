@@ -30,6 +30,7 @@ data class DeviceEqProfile(
     val presetName: String = EqPreset.NORMAL.name,
     val bandLevelsMillibels: List<Int> = listOf(0, 0, 0, 0, 0),
     val bassBoostStrength: Int = 0,
+    val bassBoostEnabled: Boolean = bassBoostStrength > 0,
     val loudnessEnabled: Boolean = false,
     val loudnessGainMb: Int = 400,
     val virtualizerEnabled: Boolean = false,
@@ -60,6 +61,11 @@ fun parseDeviceEqProfilesJson(raw: String): Map<String, DeviceEqProfile> {
                 presetName = obj.optString("preset", EqPreset.NORMAL.name),
                 bandLevelsMillibels = bands,
                 bassBoostStrength = obj.optInt("bass", 0).coerceIn(0, 1000),
+                bassBoostEnabled = if (obj.has("bassEnabled")) {
+                    obj.optBoolean("bassEnabled", false)
+                } else {
+                    obj.optInt("bass", 0) > 0
+                },
                 loudnessEnabled = obj.optBoolean("loudness", false),
                 loudnessGainMb = obj.optInt("loudnessGain", 400).coerceIn(0, 1500),
                 virtualizerEnabled = obj.optBoolean("virtualizer", false),
@@ -83,6 +89,7 @@ fun serializeDeviceEqProfilesJson(profiles: Map<String, DeviceEqProfile>): Strin
             profile.bandLevelsMillibels.forEach { bandsArr.put(it) }
             put("bands", bandsArr)
             put("bass", profile.bassBoostStrength)
+            put("bassEnabled", profile.bassBoostEnabled)
             put("loudness", profile.loudnessEnabled)
             put("loudnessGain", profile.loudnessGainMb)
             put("virtualizer", profile.virtualizerEnabled)
@@ -117,6 +124,8 @@ data class VolnaSettingsState(
     val sleepTimerFadeOut: Boolean = true,
     val eqEnabled: Boolean = false,
     val eqPresetName: String = EqPreset.NORMAL.name,
+    val eqBandLevelsMillibels: List<Int> = listOf(0, 0, 0, 0, 0),
+    val bassBoostEnabled: Boolean = false,
     val bassBoostStrength: Int = 0,
     val loudnessEnabled: Boolean = false,
     val loudnessGainMb: Int = 400,
@@ -183,7 +192,14 @@ data class VolnaSettingsState(
     // Onboarding & custom Spotify Client ID
     val hasCompletedOnboarding: Boolean = false,
     val customSpotifyClientId: String = "",
-    val playlistCoverZoomOnPause: Boolean = true
+    val playlistCoverZoomOnPause: Boolean = true,
+    // Player visualizers & motion effects
+    val playerVisualizerEnabled: Boolean = true,
+    val playerVisualizerStyle: String = "wave", // "wave", "bars", "aurora"
+    val motionBlurEnabled: Boolean = true,
+    // Editable local user profile
+    val userCustomName: String = "",
+    val userCustomAvatarUri: String? = null
 )
 
 data class PersistedPlaybackSession(
@@ -226,6 +242,8 @@ class PrefsDataStore(private val context: Context) {
         val SLEEP_TIMER_FADE_OUT = booleanPreferencesKey("sleep_timer_fade_out")
         val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
         val EQ_PRESET_NAME = stringPreferencesKey("eq_preset_name")
+        val EQ_BAND_LEVELS_JSON = stringPreferencesKey("eq_band_levels_json")
+        val BASS_BOOST_ENABLED = booleanPreferencesKey("bass_boost_enabled")
         val BASS_BOOST_STRENGTH = intPreferencesKey("bass_boost_strength")
         val LOUDNESS_ENABLED = booleanPreferencesKey("loudness_enabled")
         val LOUDNESS_GAIN_MB = intPreferencesKey("loudness_gain_mb")
@@ -293,6 +311,11 @@ class PrefsDataStore(private val context: Context) {
         val HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
         val CUSTOM_SPOTIFY_CLIENT_ID = stringPreferencesKey("custom_spotify_client_id")
         val PLAYLIST_COVER_ZOOM_ON_PAUSE = booleanPreferencesKey("playlist_cover_zoom_on_pause")
+        val PLAYER_VISUALIZER_ENABLED = booleanPreferencesKey("player_visualizer_enabled")
+        val PLAYER_VISUALIZER_STYLE = stringPreferencesKey("player_visualizer_style")
+        val MOTION_BLUR_ENABLED = booleanPreferencesKey("motion_blur_enabled")
+        val USER_CUSTOM_NAME = stringPreferencesKey("user_custom_name")
+        val USER_CUSTOM_AVATAR_URI = stringPreferencesKey("user_custom_avatar_uri")
     }
 
     private fun resolveEffectiveClientId(customId: String?): String {
@@ -334,6 +357,13 @@ class PrefsDataStore(private val context: Context) {
         val rawTransition = prefs[Keys.NAV_TRANSITION_STYLE] ?: "slide"
         val normalizedTransition = if (rawTransition == "turn") "slide" else rawTransition
 
+            val savedBass = (prefs[Keys.BASS_BOOST_STRENGTH] ?: 0).coerceIn(0, 1000)
+            val savedBandsRaw = prefs[Keys.EQ_BAND_LEVELS_JSON]
+            val parsedBands = if (!savedBandsRaw.isNullOrBlank()) {
+                savedBandsRaw.split(",").mapNotNull { it.trim().toIntOrNull() }
+                    .takeIf { it.size == 5 }
+            } else null
+
         VolnaSettingsState(
             offlineOnlyMode = prefs[Keys.OFFLINE_ONLY_MODE] ?: false,
             darkThemePref = prefs[Keys.DARK_THEME_PREF] ?: "system",
@@ -354,7 +384,9 @@ class PrefsDataStore(private val context: Context) {
             sleepTimerFadeOut = prefs[Keys.SLEEP_TIMER_FADE_OUT] ?: true,
             eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
             eqPresetName = prefs[Keys.EQ_PRESET_NAME] ?: EqPreset.NORMAL.name,
-            bassBoostStrength = (prefs[Keys.BASS_BOOST_STRENGTH] ?: 0).coerceIn(0, 1000),
+            eqBandLevelsMillibels = parsedBands ?: listOf(0, 0, 0, 0, 0),
+            bassBoostEnabled = prefs[Keys.BASS_BOOST_ENABLED] ?: (savedBass > 0),
+            bassBoostStrength = savedBass,
             loudnessEnabled = prefs[Keys.LOUDNESS_ENABLED] ?: false,
             loudnessGainMb = (prefs[Keys.LOUDNESS_GAIN_MB] ?: 400).coerceIn(0, 1500),
             virtualizerEnabled = prefs[Keys.VIRTUALIZER_ENABLED] ?: false,
@@ -411,7 +443,12 @@ class PrefsDataStore(private val context: Context) {
             widgetOpacity = (prefs[Keys.WIDGET_OPACITY] ?: 0.92f).coerceIn(0.60f, 1.0f),
             hasCompletedOnboarding = prefs[Keys.HAS_COMPLETED_ONBOARDING] ?: false,
             customSpotifyClientId = prefs[Keys.CUSTOM_SPOTIFY_CLIENT_ID] ?: "",
-            playlistCoverZoomOnPause = prefs[Keys.PLAYLIST_COVER_ZOOM_ON_PAUSE] ?: true
+            playlistCoverZoomOnPause = prefs[Keys.PLAYLIST_COVER_ZOOM_ON_PAUSE] ?: true,
+            playerVisualizerEnabled = prefs[Keys.PLAYER_VISUALIZER_ENABLED] ?: true,
+            playerVisualizerStyle = prefs[Keys.PLAYER_VISUALIZER_STYLE] ?: "wave",
+            motionBlurEnabled = prefs[Keys.MOTION_BLUR_ENABLED] ?: true,
+            userCustomName = prefs[Keys.USER_CUSTOM_NAME] ?: "",
+            userCustomAvatarUri = prefs[Keys.USER_CUSTOM_AVATAR_URI]
         )
     }
 
@@ -802,11 +839,39 @@ class PrefsDataStore(private val context: Context) {
         context.volnaDataStore.edit { it[Keys.DEFAULT_PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f) }
     }
 
+    suspend fun setPlayerVisualizerEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.PLAYER_VISUALIZER_ENABLED] = enabled }
+    }
+
+    suspend fun setPlayerVisualizerStyle(style: String) {
+        val safeStyle = if (style in setOf("wave", "bars", "aurora")) style else "wave"
+        context.volnaDataStore.edit { it[Keys.PLAYER_VISUALIZER_STYLE] = safeStyle }
+    }
+
+    suspend fun setMotionBlurEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.MOTION_BLUR_ENABLED] = enabled }
+    }
+
     suspend fun addListeningTimeMs(deltaMs: Long) {
         if (deltaMs <= 0L) return
         context.volnaDataStore.edit { prefs ->
             val current = prefs[Keys.TOTAL_LISTENING_MS] ?: 0L
             prefs[Keys.TOTAL_LISTENING_MS] = current + deltaMs
+        }
+    }
+
+    suspend fun setCustomProfileName(name: String) {
+        val cleaned = name.trim()
+        context.volnaDataStore.edit {
+            if (cleaned.isBlank()) it.remove(Keys.USER_CUSTOM_NAME)
+            else it[Keys.USER_CUSTOM_NAME] = cleaned
+        }
+    }
+
+    suspend fun setCustomProfileAvatarUri(uriString: String?) {
+        context.volnaDataStore.edit {
+            if (uriString.isNullOrBlank()) it.remove(Keys.USER_CUSTOM_AVATAR_URI)
+            else it[Keys.USER_CUSTOM_AVATAR_URI] = uriString
         }
     }
 
@@ -817,12 +882,18 @@ class PrefsDataStore(private val context: Context) {
         loudnessEnabled: Boolean,
         loudnessGainMb: Int,
         virtualizerEnabled: Boolean,
-        virtualizerStrength: Int
+        virtualizerStrength: Int,
+        bassBoostEnabled: Boolean = bassStrength > 0,
+        bandLevelsMillibels: List<Int> = emptyList()
     ) {
         context.volnaDataStore.edit {
             it[Keys.EQ_ENABLED] = eqEnabled
             it[Keys.EQ_PRESET_NAME] = presetName
+            it[Keys.BASS_BOOST_ENABLED] = bassBoostEnabled
             it[Keys.BASS_BOOST_STRENGTH] = bassStrength
+            if (bandLevelsMillibels.isNotEmpty()) {
+                it[Keys.EQ_BAND_LEVELS_JSON] = bandLevelsMillibels.joinToString(",")
+            }
             it[Keys.LOUDNESS_ENABLED] = loudnessEnabled
             it[Keys.LOUDNESS_GAIN_MB] = loudnessGainMb
             it[Keys.VIRTUALIZER_ENABLED] = virtualizerEnabled

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -12,8 +13,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -49,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -75,9 +80,11 @@ import com.example.ui.components.ExpressiveFilterGroup
 import com.example.ui.components.LocalBottomOverlayPadding
 import com.example.ui.components.TrackListRow
 import com.example.ui.components.expressivePressBounce
+import com.example.ui.components.rememberMorphCornerDp
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
+import com.example.ui.theme.VolnaMotion
 
 @Composable
 fun SearchScreen(
@@ -97,7 +104,8 @@ fun SearchScreen(
     onOpenTrackActions: (Track) -> Unit,
     modifier: Modifier = Modifier,
     blurEnabled: Boolean = true,
-    onAddToQueueNext: (Track) -> Unit = {}
+    onAddToQueueNext: (Track) -> Unit = {},
+    onSearchSubmit: (String) -> Unit = {}
 ) {
     val strings = rememberAppStrings()
     val focusManager = LocalFocusManager.current
@@ -112,12 +120,30 @@ fun SearchScreen(
         )
     }
 
-    LazyColumn(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(bottom = bottomOverlayPadding + 12.dp)
+            .background(MaterialTheme.colorScheme.background)
     ) {
+        val genreColumns = when {
+            maxWidth >= 840.dp -> 4
+            maxWidth >= 540.dp -> 3
+            else -> 2
+        }
+        val trackColumns = when {
+            maxWidth >= 840.dp -> 4
+            maxWidth >= 540.dp -> 2
+            else -> 1
+        }
+        val gridCardShape = remember { RoundedCornerShape(18.dp) }
+        val chunkedResults = remember(results, trackColumns) {
+            if (trackColumns == 1) emptyList() else results.chunked(trackColumns)
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = bottomOverlayPadding + 12.dp)
+        ) {
         item {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
                 Text(
@@ -157,7 +183,10 @@ fun SearchScreen(
                         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.14f)
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        onSearchSubmit(query)
+                        focusManager.clearFocus()
+                    }),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("search_input")
@@ -178,10 +207,20 @@ fun SearchScreen(
                     contentType = { "format_chip" }
                 ) { fmt ->
                     val isSelected = query.equals(fmt, ignoreCase = true)
+                    val chipInteraction = remember { MutableInteractionSource() }
+                    val chipCorner = rememberMorphCornerDp(
+                        interactionSource = chipInteraction,
+                        idleCorner = if (isSelected) 16.dp else 10.dp,
+                        pressedCorner = 6.dp,
+                        label = "searchFmtCorner_$fmt"
+                    )
                     FilterChip(
                         selected = isSelected,
                         onClick = { onQueryChange(if (isSelected) "" else fmt) },
-                        label = { Text(fmt, fontWeight = FontWeight.SemiBold) }
+                        interactionSource = chipInteraction,
+                        shape = RoundedCornerShape(chipCorner),
+                        label = { Text(fmt, fontWeight = FontWeight.SemiBold) },
+                        modifier = Modifier.expressivePressBounce(chipInteraction, pressedScale = 1.045f)
                     )
                 }
             }
@@ -199,8 +238,17 @@ fun SearchScreen(
                         key = { it },
                         contentType = { "recent_chip" }
                     ) { item ->
+                        val recentInteraction = remember { MutableInteractionSource() }
+                        val recentCorner = rememberMorphCornerDp(
+                            interactionSource = recentInteraction,
+                            idleCorner = 14.dp,
+                            pressedCorner = 7.dp,
+                            label = "searchRecentCorner"
+                        )
                         AssistChip(
                             onClick = { onQueryChange(item) },
+                            interactionSource = recentInteraction,
+                            shape = RoundedCornerShape(recentCorner),
                             label = { Text(item) },
                             leadingIcon = {
                                 Icon(
@@ -208,7 +256,8 @@ fun SearchScreen(
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp)
                                 )
-                            }
+                            },
+                            modifier = Modifier.expressivePressBounce(recentInteraction, pressedScale = 1.04f)
                         )
                     }
                 }
@@ -246,17 +295,17 @@ fun SearchScreen(
             }
 
             item {
-                val rows = genres.chunked(2)
+                val rows = remember(genres, genreColumns) { genres.chunked(genreColumns) }
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(horizontal = 16.dp)
                 ) {
-                    rows.forEach { pair ->
+                    rows.forEach { rowGenres ->
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            pair.forEach { genre ->
+                            rowGenres.forEach { genre ->
                                 val localizedTitle = if (strings.isEnglish) {
                                     when (genre.id) {
                                         "g_ambient" -> "Ambient"
@@ -277,7 +326,7 @@ fun SearchScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            if (pair.size == 1) {
+                            repeat(genreColumns - rowGenres.size) {
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                         }
@@ -306,7 +355,7 @@ fun SearchScreen(
             }
         }
 
-        if (results.isEmpty() && query.isNotBlank()) {
+        if (results.isEmpty() && (query.isNotBlank() || selectedFilter != LibraryFilter.ALL)) {
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -322,7 +371,7 @@ fun SearchScreen(
                             .padding(24.dp)
                     ) {
                         Text(
-                            text = "${strings.searchNothingTitle} «$query»",
+                            text = if (query.isNotBlank()) "${strings.searchNothingTitle} «$query»" else strings.emptyCategoryTitle,
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.height(4.dp))
@@ -331,10 +380,25 @@ fun SearchScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (selectedFilter != LibraryFilter.ALL) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            val resetInteraction = remember { MutableInteractionSource() }
+                            val resetCorner = rememberMorphCornerDp(resetInteraction, 22.dp, 12.dp, label = "searchResetCorner")
+                            OutlinedButton(
+                                onClick = { onSelectFilter(LibraryFilter.ALL) },
+                                interactionSource = resetInteraction,
+                                shape = RoundedCornerShape(resetCorner),
+                                modifier = Modifier
+                                    .expressivePressBounce(resetInteraction)
+                                    .testTag("search_reset_filter_button")
+                            ) {
+                                Text(strings.filterResetBtn)
+                            }
+                        }
                     }
                 }
             }
-        } else {
+        } else if (trackColumns == 1) {
             itemsIndexed(
                 items = results,
                 key = { _, it -> it.id },
@@ -354,6 +418,40 @@ fun SearchScreen(
                     modifier = Modifier.animateItem()
                 )
             }
+        } else {
+            items(
+                items = chunkedResults,
+                key = { row -> row.joinToString("_") { it.id } },
+                contentType = { "track_grid_row" }
+            ) { rowTracks ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    rowTracks.forEach { track ->
+                        val isCurrent = playbackState.currentTrack?.id == track.id
+                        TrackListRow(
+                            track = track,
+                            isCurrent = isCurrent,
+                            isPlaying = isCurrent && playbackState.isPlaying,
+                            shape = gridCardShape,
+                            outerPadding = PaddingValues(0.dp),
+                            onPlayClick = { onPlayTrack(track, results) },
+                            onLikeClick = { onLikeTrack(track) },
+                            onDownloadClick = { onDownloadTrack(track) },
+                            onOpenActions = { onOpenTrackActions(track) },
+                            onAddToQueueNextClick = { onAddToQueueNext(track) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(trackColumns - rowTracks.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
         }
     }
 }
@@ -367,6 +465,13 @@ private fun GenreExpressiveCard(
     modifier: Modifier = Modifier
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val cardCorner = rememberMorphCornerDp(interactionSource, 22.dp, 12.dp, label = "genreCardCorner_$genreId")
+    val emblemIconTilt by animateFloatAsState(
+        targetValue = if (isPressed) -12f else 0f,
+        animationSpec = VolnaMotion.IconTiltSpring,
+        label = "genreTilt_$genreId"
+    )
     val (bg, fg, polygon) = when (accentIndex % 6) {
         0 -> Triple(
             MaterialTheme.colorScheme.primaryContainer,
@@ -409,7 +514,7 @@ private fun GenreExpressiveCard(
         else -> Icons.Filled.MusicNote
     }
     val emblemShape = remember(polygon) { PolygonShape(polygon) }
-    val cardShape = remember { RoundedCornerShape(22.dp) }
+    val cardShape = RoundedCornerShape(cardCorner)
     val inf = rememberInfiniteTransition(label = "genreEmblem_$genreId")
     val slowSpin by inf.animateFloat(
         initialValue = 0f,
@@ -448,7 +553,9 @@ private fun GenreExpressiveCard(
                 imageVector = genreIcon,
                 contentDescription = null,
                 tint = fg.copy(alpha = 0.88f),
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer { rotationZ = emblemIconTilt }
             )
         }
         Text(

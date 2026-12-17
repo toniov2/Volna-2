@@ -26,6 +26,8 @@ import com.example.data.remote.SpotifyAuthApi
 import com.example.data.remote.SpotifyPkceHelper
 import com.example.data.remote.SpotifyTrackDto
 import com.example.data.remote.SpotifyWebApi
+import com.example.data.remote.WikipediaArtistInfo
+import com.example.data.remote.WikipediaInfoFetcher
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
@@ -37,10 +39,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.io.File
 import java.util.Calendar
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -95,6 +99,7 @@ class MusicRepository private constructor(appContext: Context) {
     private val localImporter by lazy { LocalAudioImporter(context) }
     private val downloader by lazy { OfflineAudioDownloader(context, okHttpClient, dao) }
     private val lrclibFetcher by lazy { LrclibLyricsFetcher(okHttpClient) }
+    private val wikipediaFetcher by lazy { WikipediaInfoFetcher(okHttpClient) }
 
     val allTracksFlow: Flow<List<Track>> by lazy {
         dao.observeAllTracks().map { list -> list.map { it.toDomain() } }
@@ -219,6 +224,19 @@ class MusicRepository private constructor(appContext: Context) {
         }
     }
 
+    suspend fun fetchArtistWikipediaInfo(artistName: String, isEnglish: Boolean): WikipediaArtistInfo? =
+        wikipediaFetcher.fetchArtistInfo(artistName = artistName, preferRussian = !isEnglish)
+
+    suspend fun fetchTrackWikipediaInfo(
+        trackTitle: String,
+        artistName: String,
+        isEnglish: Boolean
+    ): WikipediaArtistInfo? = wikipediaFetcher.fetchTrackInfo(
+        trackTitle = trackTitle,
+        artistName = artistName,
+        preferRussian = !isEnglish
+    )
+
     suspend fun updateTrackMetadata(
         trackId: String,
         title: String,
@@ -263,6 +281,24 @@ class MusicRepository private constructor(appContext: Context) {
             }
             if (dest.exists() && dest.length() > 0L) Uri.fromFile(dest).toString() else null
         }.getOrNull()
+    }
+
+    suspend fun copyProfileAvatarFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val avatarDir = File(context.filesDir, "profile_avatar").apply { mkdirs() }
+            avatarDir.listFiles()?.forEach { runCatching { it.delete() } }
+            val dest = File(avatarDir, "avatar_${System.currentTimeMillis()}.jpg")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (dest.exists() && dest.length() > 0L) Uri.fromFile(dest).toString() else null
+        }.getOrNull()
+    }
+
+    suspend fun deleteCustomAvatarFiles() = withContext(Dispatchers.IO) {
+        runCatching {
+            File(context.filesDir, "profile_avatar").deleteRecursively()
+        }
     }
 
     suspend fun setLikedBatch(trackIds: List<String>, liked: Boolean) {
@@ -517,10 +553,43 @@ class MusicRepository private constructor(appContext: Context) {
 
     suspend fun removeOfflineCopy(trackId: String) = downloader.removeOfflineCopy(trackId)
 
+    private fun directoryBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
     suspend fun getOfflineStorageBytes(): Long = withContext(Dispatchers.IO) {
-        val bundled = File(context.filesDir, "bundled_audio").walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        val offline = File(context.filesDir, "offline_audio").walkTopDown().filter { it.isFile }.sumOf { it.length() }
-        bundled + offline
+        directoryBytes(File(context.filesDir, "bundled_audio")) +
+            directoryBytes(File(context.filesDir, "offline_audio"))
+    }
+
+    suspend fun getStorageBreakdown(): StorageBreakdown = withContext(Dispatchers.IO) {
+        val bundled = directoryBytes(File(context.filesDir, "bundled_audio"))
+        val offlineDir = File(context.filesDir, "offline_audio")
+        val offline = directoryBytes(offlineDir)
+        val offlineCount = offlineDir.listFiles()?.count { it.isFile } ?: 0
+        val coilCache = directoryBytes(File(context.cacheDir, "coil_cache")) +
+            directoryBytes(File(context.filesDir, "custom_covers"))
+        val dbFile = context.getDatabasePath("volna_music.db")
+        val dbWal = File(dbFile.path + "-wal")
+        val dbShm = File(dbFile.path + "-shm")
+        val dbBytes = (if (dbFile.exists()) dbFile.length() else 0L) +
+            (if (dbWal.exists()) dbWal.length() else 0L) +
+            (if (dbShm.exists()) dbShm.length() else 0L)
+        StorageBreakdown(
+            offlineAudioBytes = offline,
+            bundledAudioBytes = bundled,
+            coverCacheBytes = coilCache,
+            databaseBytes = dbBytes,
+            offlineFileCount = offlineCount
+        )
+    }
+
+    suspend fun clearCoverArtCache(): Long = withContext(Dispatchers.IO) {
+        val coilDir = File(context.cacheDir, "coil_cache")
+        val freed = directoryBytes(coilDir)
+        coilDir.deleteRecursively()
+        freed
     }
 
     suspend fun clearDownloadedSpotifyCache(): Int = withContext(Dispatchers.IO) {
@@ -533,12 +602,16 @@ class MusicRepository private constructor(appContext: Context) {
         count
     }
 
-    suspend fun startSpotifyLogin(): Result<Uri> {
+    suspend fun startSpotifyLogin(forceDialog: Boolean = false): Result<Uri> {
         val verifier = SpotifyPkceHelper.generateCodeVerifier()
         val state = SpotifyPkceHelper.generateState()
         val clientId = prefs.getEffectiveSpotifyClientId()
-        val uri = SpotifyPkceHelper.buildAuthorizeUri(verifier, state, clientId)
-            ?: return Result.failure(IllegalStateException("Укажите SPOTIFY_CLIENT_ID"))
+        val uri = SpotifyPkceHelper.buildAuthorizeUri(
+            verifier = verifier,
+            state = state,
+            clientIdOverride = clientId,
+            showDialog = forceDialog
+        ) ?: return Result.failure(IllegalStateException("Укажите SPOTIFY_CLIENT_ID"))
         prefs.savePkcePending(verifier, state)
         return Result.success(uri)
     }
@@ -564,8 +637,23 @@ class MusicRepository private constructor(appContext: Context) {
                 codeVerifier = verifier
             )
             prefs.saveTokens(tokenRes.accessToken, tokenRes.refreshToken, tokenRes.expiresIn)
-            syncSpotifyLibrary()
-            Result.success("Spotify подключён")
+            val syncResult = syncSpotifyLibrary()
+            if (syncResult.isSuccess) {
+                Result.success("Spotify подключён (треков: ${syncResult.getOrDefault(0)})")
+            } else {
+                Result.failure(
+                    IllegalStateException(
+                        syncResult.exceptionOrNull()?.message
+                            ?: "Spotify подключён, но синхронизация завершилась с ошибкой",
+                        syncResult.exceptionOrNull()
+                    )
+                )
+            }
+        } catch (e: HttpException) {
+            val lang = prefs.settingsFlow.first().languagePref
+            val isEn = lang == "en" || (lang != "ru" && Locale.getDefault().language == "en")
+            val body = runCatching { e.response()?.errorBody()?.string() }.getOrNull()
+            Result.failure(IllegalStateException(classifySpotifyHttpError(e.code(), body, isEn), e))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -595,37 +683,115 @@ class MusicRepository private constructor(appContext: Context) {
         val bearer = getValidBearerToken()
             ?: return@withContext Result.failure(IllegalStateException("Нет активного токена Spotify"))
         return@withContext try {
-            val user = spotifyWebApi.getCurrentUser(bearer)
-            prefs.saveUserProfile(
-                name = user.displayName ?: user.id,
-                email = user.email,
-                avatarUrl = user.images.firstOrNull()?.url
-            )
+            val langPref = prefs.settingsFlow.first().languagePref
+            val isEn = langPref == "en" || (langPref != "ru" && Locale.getDefault().language == "en")
+            var firstHttpError: HttpException? = null
+            var firstHttpBody: String? = null
 
-            var syncedTracksCount = 0
-            val saved = runCatching { spotifyWebApi.getSavedTracks(bearer) }.getOrNull()
-            val savedEntities = saved?.items.orEmpty().mapNotNull { it.track?.toTrackEntity(isLiked = true) }
-            if (savedEntities.isNotEmpty()) {
-                savedEntities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
-                syncedTracksCount += savedEntities.size
+            fun recordHttpFailure(err: Throwable) {
+                if (err is HttpException && firstHttpError == null) {
+                    firstHttpError = err
+                    firstHttpBody = runCatching { err.response()?.errorBody()?.string() }.getOrNull()
+                }
             }
 
-            val playlistsRes = runCatching { spotifyWebApi.getUserPlaylists(bearer) }.getOrNull()
-            for (pl in playlistsRes?.items.orEmpty()) {
-                val plTracks = runCatching { spotifyWebApi.getPlaylistTracks(bearer, pl.id) }.getOrNull()
-                val trackEntities = plTracks?.items?.mapNotNull { it.track?.toTrackEntity(isLiked = false) }.orEmpty()
+            val profileRes = runCatching { spotifyWebApi.getCurrentUser(bearer) }
+            profileRes.onSuccess { user ->
+                prefs.saveUserProfile(
+                    name = user.displayName ?: user.id,
+                    email = user.email,
+                    avatarUrl = user.images.firstOrNull()?.url
+                )
+            }.onFailure { recordHttpFailure(it) }
+
+            var syncedTracksCount = 0
+            val savedPage1 = runCatching { spotifyWebApi.getSavedTracks(bearer, limit = 50, offset = 0) }
+            savedPage1.onSuccess { saved ->
+                val savedEntities = saved.items.mapNotNull {
+                    it.resolvedTrack()?.toTrackEntity(isLiked = true)
+                }
+                if (savedEntities.isNotEmpty()) {
+                    savedEntities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
+                    syncedTracksCount += savedEntities.size
+                }
+                if (saved.items.size >= 50) {
+                    runCatching { spotifyWebApi.getSavedTracks(bearer, limit = 50, offset = 50) }
+                        .onSuccess { page2 ->
+                            val extra = page2.items.mapNotNull { it.resolvedTrack()?.toTrackEntity(isLiked = true) }
+                            if (extra.isNotEmpty()) {
+                                dao.upsertTracks(extra)
+                                syncedTracksCount += extra.size
+                            }
+                        }
+                }
+            }.onFailure { recordHttpFailure(it) }
+
+            runCatching { spotifyWebApi.getTopTracks(bearer, limit = 30) }
+                .onSuccess { top ->
+                    val topEntities = top.items
+                        .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+                        .map { it.toTrackEntity(isLiked = false) }
+                    if (topEntities.isNotEmpty()) {
+                        dao.upsertTracks(topEntities)
+                        val mixPl = PlaylistEntity(
+                            id = "sp_pl_top_tracks",
+                            name = if (isEn) "Spotify Top Tracks" else "Топ треков Spotify",
+                            description = if (isEn) "Synced from your Spotify listening" else "Синхронизировано из истории Spotify",
+                            artworkUrl = topEntities.firstNotNullOfOrNull { it.artworkUrl },
+                            isSpotifySynced = true
+                        )
+                        dao.insertPlaylistWithTracks(mixPl, topEntities.map { it.id })
+                        syncedTracksCount += topEntities.size
+                    }
+                }
+
+            runCatching { spotifyWebApi.getRecentlyPlayedTracks(bearer, limit = 25) }
+                .onSuccess { recent ->
+                    val recentEntities = recent.items
+                        .mapNotNull { it.resolvedTrack()?.toTrackEntity(isLiked = false) }
+                    if (recentEntities.isNotEmpty()) {
+                        dao.upsertTracks(recentEntities)
+                        syncedTracksCount += recentEntities.size
+                    }
+                }
+
+            val playlistsRes = runCatching { spotifyWebApi.getUserPlaylists(bearer) }
+            playlistsRes.onFailure { recordHttpFailure(it) }
+
+            val playlistItems = playlistsRes.getOrNull()?.items.orEmpty()
+            for (pl in playlistItems) {
+                val itemsRes = runCatching { spotifyWebApi.getPlaylistItems(bearer, pl.id) }
+                    .recoverCatching { err ->
+                        if (err is HttpException && err.code() in setOf(400, 404, 405)) {
+                            spotifyWebApi.getPlaylistTracks(bearer, pl.id)
+                        } else {
+                            throw err
+                        }
+                    }
+                itemsRes.onFailure { recordHttpFailure(it) }
+
+                val trackEntities = itemsRes.getOrNull()?.items.orEmpty()
+                    .mapNotNull { it.resolvedTrack()?.toTrackEntity(isLiked = false) }
                 if (trackEntities.isNotEmpty()) {
                     trackEntities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
                     syncedTracksCount += trackEntities.size
                 }
                 val plEntity = PlaylistEntity(
                     id = "sp_pl_${pl.id}",
-                    name = pl.name,
+                    name = pl.name.ifBlank { "Spotify Playlist" },
                     description = pl.description?.takeIf { it.isNotBlank() } ?: "Плейлист из Spotify",
                     artworkUrl = pl.images.firstOrNull()?.url,
                     isSpotifySynced = true
                 )
                 dao.insertPlaylistWithTracks(plEntity, trackEntities.map { it.id })
+            }
+
+            val err = firstHttpError
+            val allCoreFailed = profileRes.isFailure && savedPage1.isFailure && playlistsRes.isFailure
+            if (err != null && (allCoreFailed || (syncedTracksCount == 0 && playlistItems.isEmpty() && (err.code() == 401 || err.code() == 403)))) {
+                return@withContext Result.failure(
+                    IllegalStateException(classifySpotifyHttpError(err.code(), firstHttpBody, isEn), err)
+                )
             }
             Result.success(syncedTracksCount)
         } catch (e: Exception) {
@@ -712,4 +878,56 @@ data class VolnaBackupPayload(
     val skipSilence: Boolean = false,
     val language: String = "ru"
 )
+
+data class StorageBreakdown(
+    val offlineAudioBytes: Long = 0L,
+    val bundledAudioBytes: Long = 0L,
+    val coverCacheBytes: Long = 0L,
+    val databaseBytes: Long = 0L,
+    val offlineFileCount: Int = 0
+) {
+    val totalBytes: Long
+        get() = offlineAudioBytes + bundledAudioBytes + coverCacheBytes + databaseBytes
+}
+
+internal fun classifySpotifyHttpError(code: Int, errorBody: String?, isEnglish: Boolean): String {
+    val bodyLower = errorBody.orEmpty().lowercase(Locale.ROOT)
+    val isDevModeAllowlist = code == 403 && (
+        bodyLower.contains("not registered") ||
+            bodyLower.contains("developer") ||
+            bodyLower.contains("allowlist") ||
+            bodyLower.contains("whitelist") ||
+            bodyLower.contains("dashboard") ||
+            bodyLower.contains("quota") ||
+            bodyLower.isBlank()
+        )
+    val isScopeIssue = bodyLower.contains("insufficient client scope") || bodyLower.contains("scope")
+    return when {
+        isDevModeAllowlist -> if (isEnglish) {
+            "Spotify HTTP 403: Add your Spotify account email under Developer Dashboard → Settings → User Management, then reconnect."
+        } else {
+            "Spotify 403: добавьте ваш email Spotify в Developer Dashboard → Settings → User Management (режим разработки) и войдите заново."
+        }
+        code == 403 && isScopeIssue -> if (isEnglish) {
+            "Spotify HTTP 403: Missing library permissions. Please disconnect and sign in again to approve scopes."
+        } else {
+            "Spotify 403: не хватает прав доступа к медиатеке. Отключите аккаунт и войдите заново."
+        }
+        code == 403 -> if (isEnglish) {
+            "Spotify HTTP 403 Forbidden. Check your app mode & User Management allowlist in Spotify Dashboard."
+        } else {
+            "Spotify 403: доступ отклонён. Проверьте настройки приложения и User Management в Spotify Dashboard."
+        }
+        code == 401 -> if (isEnglish) {
+            "Spotify session expired (401). Please sign in again."
+        } else {
+            "Сессия Spotify истекла (401). Пожалуйста, войдите заново."
+        }
+        else -> if (isEnglish) {
+            "Spotify sync error (HTTP $code)"
+        } else {
+            "Ошибка синхронизации Spotify (HTTP $code)"
+        }
+    }
+}
 

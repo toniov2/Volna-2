@@ -8,12 +8,15 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -22,6 +25,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -157,6 +161,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -168,22 +173,33 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.graphics.shapes.RoundedPolygon
+import com.example.BuildConfig
+import com.example.data.StorageBreakdown
 import com.example.data.local.VolnaSettingsState
 import com.example.data.model.SpotifyAuthState
 import com.example.player.AudioCapabilitiesReport
+import com.example.player.AudioMeterSnapshot
+import com.example.ui.components.AnimatedMorphingShapeRibbon
+import com.example.ui.components.ExpressiveLivingBackdropShapes
 import com.example.ui.components.ExpressiveShapeIconButton
-import com.example.ui.components.LocalBottomOverlayPadding
+import com.example.ui.components.LiveAnimatedWaveBadge
 import com.example.ui.components.LocalHapticsEnabled
+import com.example.ui.components.LocalSubScreenBottomPadding
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.VolnaConfirmDialog
+import com.example.ui.components.WavyProgressSeekBar
+import com.example.ui.components.expressivePressBounce
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
+import com.example.ui.theme.VolnaMotion
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 @Immutable
 data class MusicSettingsActions(
@@ -237,7 +253,10 @@ data class AppearanceSettingsActions(
     val onToggleImmersiveLyricsMode: (Boolean) -> Unit,
     val onSelectDefaultStartTab: (String) -> Unit,
     val onToggleLibraryGridFolders: (Boolean) -> Unit,
-    val onTogglePlaylistCoverZoomOnPause: (Boolean) -> Unit = {}
+    val onTogglePlaylistCoverZoomOnPause: (Boolean) -> Unit = {},
+    val onTogglePlayerVisualizer: (Boolean) -> Unit = {},
+    val onSelectPlayerVisualizerStyle: (String) -> Unit = {},
+    val onToggleMotionBlur: (Boolean) -> Unit = {}
 )
 
 @Immutable
@@ -276,6 +295,7 @@ data class SystemSettingsActions(
     val onResetDsp: () -> Unit,
     val onRefreshCapabilities: () -> Unit,
     val onClearCache: () -> Unit,
+    val onClearCoverCache: () -> Unit = {},
     val onClearSearchHistory: () -> Unit,
     val onExportBackup: () -> Unit,
     val onImportBackup: () -> Unit,
@@ -329,12 +349,11 @@ fun SettingsScreen(
     audioCapabilities: AudioCapabilitiesReport,
     actions: SettingsActions,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    storageBreakdown: StorageBreakdown = StorageBreakdown()
 ) {
     val strings = rememberAppStrings()
-    val bottomOverlayPadding = LocalBottomOverlayPadding.current
-    val navBarInsetBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val safeBottomOverlayPadding = bottomOverlayPadding + navBarInsetBottom
+    val safeBottomOverlayPadding = LocalSubScreenBottomPadding.current
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
 
@@ -342,9 +361,9 @@ fun SettingsScreen(
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    val storageMb = remember(offlineStorageBytes, strings.isEnglish) {
-        val unit = if (strings.isEnglish) "MB" else "МБ"
-        "%.1f %s".format(offlineStorageBytes / (1024f * 1024f), unit)
+    val effectiveTotalBytes = storageBreakdown.totalBytes.takeIf { it > 0L } ?: offlineStorageBytes
+    val storageMb = remember(effectiveTotalBytes, strings.isEnglish) {
+        formatSettingsBytes(effectiveTotalBytes, strings.isEnglish)
     }
 
     val categories = remember(strings, authState, storageMb, audioCapabilities.outputDevices.size) {
@@ -448,6 +467,7 @@ fun SettingsScreen(
 
     var selectedCategoryId by rememberSaveable { mutableStateOf(SettingsCategory.MUSIC.id) }
     var compactOpenedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
+    val isMinimalAnim = settings.animationsLevel == "minimal"
 
     BoxWithConstraints(
         modifier = modifier
@@ -491,14 +511,23 @@ fun SettingsScreen(
                     modifier = Modifier.testTag("settings_back_button")
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = activeCompactMeta?.title ?: strings.settingsTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                AnimatedContent(
+                    targetState = activeCompactMeta?.title ?: strings.settingsTitle,
+                    transitionSpec = {
+                        (slideInHorizontally(tween(130, easing = VolnaMotion.FastDecelEase)) { it / 6 } + fadeIn(tween(115))) togetherWith
+                            (slideOutHorizontally(tween(100, easing = VolnaMotion.FastDecelEase)) { -it / 6 } + fadeOut(tween(90)))
+                    },
+                    label = "settingsHeaderTitle"
+                ) { headerTitle ->
+                    Text(
+                        text = headerTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
 
             if (isTwoPane) {
@@ -541,18 +570,23 @@ fun SettingsScreen(
                         AnimatedContent(
                             targetState = activeCat.category,
                             transitionSpec = {
-                                fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                VolnaMotion.subContentTransform(
+                                    forward = true,
+                                    minimal = isMinimalAnim
+                                )
                             },
                             label = "settingsMasterDetailPane"
                         ) { category ->
                             SettingsDetailPane(
                                 category = category,
                                 meta = categories.first { it.category == category },
+                                showDetailHeader = true,
                                 settings = settings,
                                 authState = authState,
                                 isSyncing = isSyncing,
                                 isScanningFolders = isScanningFolders,
                                 storageMb = storageMb,
+                                storageBreakdown = storageBreakdown,
                                 audioCapabilities = audioCapabilities,
                                 actions = actions,
                                 strings = strings,
@@ -562,33 +596,13 @@ fun SettingsScreen(
                     }
                 }
             } else {
-                val pixelEase = remember { androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f) }
                 AnimatedContent(
                     targetState = compactOpenedCategoryId,
                     transitionSpec = {
-                        if (targetState != null) {
-                            (slideInHorizontally(tween(260, easing = pixelEase)) { (it * 0.28f).toInt() } +
-                                fadeIn(tween(210)) +
-                                androidx.compose.animation.scaleIn(
-                                    initialScale = 0.97f,
-                                    animationSpec = tween(260, easing = pixelEase)
-                                )) togetherWith
-                                (slideOutHorizontally(tween(210, easing = pixelEase)) { -(it * 0.14f).toInt() } +
-                                    fadeOut(tween(170)) +
-                                    androidx.compose.animation.scaleOut(
-                                        targetScale = 0.975f,
-                                        animationSpec = tween(210, easing = pixelEase)
-                                    ))
-                        } else {
-                            (slideInHorizontally(tween(260, easing = pixelEase)) { -(it * 0.16f).toInt() } +
-                                fadeIn(tween(210)) +
-                                androidx.compose.animation.scaleIn(
-                                    initialScale = 0.975f,
-                                    animationSpec = tween(260, easing = pixelEase)
-                                )) togetherWith
-                                (slideOutHorizontally(tween(210, easing = pixelEase)) { (it * 0.28f).toInt() } +
-                                    fadeOut(tween(170)))
-                        }
+                        VolnaMotion.subContentTransform(
+                            forward = targetState != null,
+                            minimal = isMinimalAnim
+                        )
                     },
                     label = "compactSettingsNav",
                     modifier = Modifier.fillMaxSize()
@@ -622,11 +636,13 @@ fun SettingsScreen(
                         SettingsDetailPane(
                             category = activeCat.category,
                             meta = activeCat,
+                            showDetailHeader = false,
                             settings = settings,
                             authState = authState,
                             isSyncing = isSyncing,
                             isScanningFolders = isScanningFolders,
                             storageMb = storageMb,
+                            storageBreakdown = storageBreakdown,
                             audioCapabilities = audioCapabilities,
                             actions = actions,
                             strings = strings,
@@ -644,22 +660,56 @@ private fun SettingsCategoryListRow(
     meta: SettingsCategoryMeta,
     selected: Boolean,
     showChevron: Boolean,
+    modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(20.dp),
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val badgeMorph = remember(meta.category.id) { androidx.graphics.shapes.Morph(ExpressivePolygons.SoftCircle, meta.polygon) }
+    val badgeBuffer = remember { com.example.ui.theme.MorphPathBuffer() }
+    val badgeProgress by animateFloatAsState(
+        targetValue = when {
+            isPressed -> 1f
+            selected -> 0.78f
+            else -> 0.15f
+        },
+        animationSpec = VolnaMotion.MorphShapeSpring,
+        label = "settingsCatMorph_${meta.category.id}"
+    )
+    val badgeRot by animateFloatAsState(
+        targetValue = if (isPressed) 22f else if (selected) 10f else 0f,
+        animationSpec = VolnaMotion.IconTiltSpring,
+        label = "settingsCatRot_${meta.category.id}"
+    )
+    val chevronOffset by animateDpAsState(
+        targetValue = if (isPressed) 4.dp else 0.dp,
+        animationSpec = VolnaMotion.ButtonCornerSpring,
+        label = "settingsCatChevron_${meta.category.id}"
+    )
+    val morphCornerDp by animateDpAsState(
+        targetValue = when {
+            isPressed -> 10.dp
+            selected -> 24.dp
+            else -> 0.dp
+        },
+        animationSpec = VolnaMotion.ButtonCornerSpring,
+        label = "settingsCatCorner_${meta.category.id}"
+    )
+    val effectiveShape = if (isPressed || selected) RoundedCornerShape(morphCornerDp.coerceAtLeast(10.dp)) else shape
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
-        shape = shape,
+        shape = effectiveShape,
         color = if (selected) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .expressivePressBounce(interactionSource, pressedScale = 1.02f)
             .minimumInteractiveComponentSize()
             .testTag(meta.testTag)
     ) {
@@ -673,8 +723,16 @@ private fun SettingsCategoryListRow(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(42.dp)
-                    .clip(CircleShape)
-                    .background(meta.badgeColor)
+                    .drawBehind {
+                        val path = badgeBuffer.build(
+                            morph = badgeMorph,
+                            progress = badgeProgress,
+                            width = size.width,
+                            height = size.height,
+                            rotationDegrees = badgeRot
+                        )
+                        drawPath(path = path, color = meta.badgeColor)
+                    }
             ) {
                 Icon(
                     imageVector = meta.icon,
@@ -705,7 +763,10 @@ private fun SettingsCategoryListRow(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.graphicsLayer {
+                        translationX = chevronOffset.toPx()
+                    }
                 )
             }
         }
@@ -717,6 +778,7 @@ private sealed interface SettingsPendingConfirm {
     data object PurgeDemoTracks : SettingsPendingConfirm
     data object ResetDsp : SettingsPendingConfirm
     data object ClearCache : SettingsPendingConfirm
+    data object ClearCoverCache : SettingsPendingConfirm
     data object ClearHistory : SettingsPendingConfirm
 }
 
@@ -724,11 +786,13 @@ private sealed interface SettingsPendingConfirm {
 private fun SettingsDetailPane(
     category: SettingsCategory,
     meta: SettingsCategoryMeta,
+    showDetailHeader: Boolean,
     settings: VolnaSettingsState,
     authState: SpotifyAuthState,
     isSyncing: Boolean,
     isScanningFolders: Boolean,
     storageMb: String,
+    storageBreakdown: StorageBreakdown,
     audioCapabilities: AudioCapabilitiesReport,
     actions: SettingsActions,
     strings: AppStrings,
@@ -741,32 +805,34 @@ private fun SettingsDetailPane(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
         modifier = Modifier.fillMaxSize()
     ) {
-        item(key = "detail_header", contentType = "settings_detail_header") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 7.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(meta.badgeColor)
+        if (showDetailHeader) {
+            item(key = "detail_header", contentType = "settings_detail_header") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 7.dp)
                 ) {
-                    Icon(meta.icon, contentDescription = null, tint = meta.iconTint, modifier = Modifier.size(19.dp))
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = meta.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = meta.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(PolygonShape(meta.polygon))
+                            .background(meta.badgeColor)
+                    ) {
+                        Icon(meta.icon, contentDescription = null, tint = meta.iconTint, modifier = Modifier.size(19.dp))
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = meta.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = meta.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -809,9 +875,11 @@ private fun SettingsDetailPane(
             )
             SettingsCategory.STORAGE -> storageSettingsItems(
                 storageMb = storageMb,
+                storageBreakdown = storageBreakdown,
                 actions = actions.system,
                 strings = strings,
                 onRequestClearCache = { pendingConfirm = SettingsPendingConfirm.ClearCache },
+                onRequestClearCoverCache = { pendingConfirm = SettingsPendingConfirm.ClearCoverCache },
                 onRequestClearHistory = { pendingConfirm = SettingsPendingConfirm.ClearHistory }
             )
             SettingsCategory.ACCOUNTS -> accountsSettingsItems(
@@ -878,6 +946,20 @@ private fun SettingsDetailPane(
                 isDestructive = true,
                 onConfirm = {
                     actions.system.onClearCache()
+                    pendingConfirm = null
+                },
+                onDismiss = { pendingConfirm = null }
+            )
+        }
+        SettingsPendingConfirm.ClearCoverCache -> {
+            VolnaConfirmDialog(
+                title = strings.storageClearCoversConfirmTitle,
+                message = strings.storageClearCoversConfirmMsg,
+                confirmLabel = strings.confirmClearBtn,
+                cancelLabel = strings.cancelBtn,
+                isDestructive = true,
+                onConfirm = {
+                    actions.system.onClearCoverCache()
                     pendingConfirm = null
                 },
                 onDismiss = { pendingConfirm = null }
@@ -1290,7 +1372,7 @@ private fun LazyListScope.appearanceSettingsItems(
 
     item(key = "sec_nav_layout") { PixelSectionHeader(strings.settingsSecNavigation) }
     item(key = "nav_preview") {
-        PixelGroupCard(shape = pixelGroupShape(0, 9)) {
+        PixelGroupCard(shape = pixelGroupShape(0, 10)) {
             NavBarMiniPreview(
                 style = settings.navBarStyle,
                 compact = settings.navBarCompact,
@@ -1308,7 +1390,7 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.navBarStyle,
             options = navStyleOptions,
             onSelect = actions.onSelectNavBarStyle,
-            shape = pixelGroupShape(1, 9)
+            shape = pixelGroupShape(1, 10)
         )
     }
     item(key = "nav_bar_compact") {
@@ -1318,7 +1400,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsNavBarCompactSub,
             checked = settings.navBarCompact,
             onCheckedChange = actions.onToggleNavBarCompact,
-            shape = pixelGroupShape(2, 9)
+            shape = pixelGroupShape(2, 10)
         )
     }
     item(key = "nav_bar_radius") {
@@ -1329,7 +1411,7 @@ private fun LazyListScope.appearanceSettingsItems(
             value = settings.navBarCornerRadiusDp,
             onValueChange = actions.onNavBarCornerRadiusChange,
             valueRange = 12f..34f,
-            shape = pixelGroupShape(3, 9)
+            shape = pixelGroupShape(3, 10)
         )
     }
     item(key = "nav_transition") {
@@ -1340,7 +1422,18 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.navTransitionStyle,
             options = navTransitionOptions,
             onSelect = actions.onSelectNavTransitionStyle,
-            shape = pixelGroupShape(4, 9)
+            shape = pixelGroupShape(4, 10)
+        )
+    }
+    item(key = "motion_blur_enabled") {
+        PixelSwitchRow(
+            icon = Icons.Filled.BlurOn,
+            title = strings.settingsMotionBlurTitle,
+            subtitle = strings.settingsMotionBlurSub,
+            checked = settings.motionBlurEnabled,
+            onCheckedChange = actions.onToggleMotionBlur,
+            shape = pixelGroupShape(5, 10),
+            testTag = "settings_motion_blur_switch"
         )
     }
     item(key = "animations_level") {
@@ -1350,7 +1443,7 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.animationsLevel,
             options = animOptions,
             onSelect = actions.onSelectAnimationsLevel,
-            shape = pixelGroupShape(5, 9)
+            shape = pixelGroupShape(6, 10)
         )
     }
     item(key = "default_start_tab") {
@@ -1360,7 +1453,7 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.defaultStartTab,
             options = startTabOptions,
             onSelect = actions.onSelectDefaultStartTab,
-            shape = pixelGroupShape(6, 9)
+            shape = pixelGroupShape(7, 10)
         )
     }
     item(key = "library_grid_folders") {
@@ -1370,7 +1463,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsLibraryGridFoldersSub,
             checked = settings.libraryGridFolders,
             onCheckedChange = actions.onToggleLibraryGridFolders,
-            shape = pixelGroupShape(7, 9)
+            shape = pixelGroupShape(8, 10)
         )
     }
     item(key = "show_scrollbar") {
@@ -1380,7 +1473,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsShowScrollbarSub,
             checked = settings.showScrollbar,
             onCheckedChange = actions.onToggleShowScrollbar,
-            shape = pixelGroupShape(8, 9)
+            shape = pixelGroupShape(9, 10)
         )
     }
 
@@ -1482,7 +1575,12 @@ private fun LazyListScope.appearanceSettingsItems(
 
     item(key = "sec_glass_lyrics") { PixelSectionHeader(strings.settingsSecGlassLyrics) }
     val closestScale = lyricsFontOptions.minByOrNull { kotlin.math.abs(it.first - settings.lyricsFontSizeScale) }?.first ?: 1.0f
-    val glassTotalCount = if (settings.blurEnabled) 12 else 10
+    val vizStyleOptions = listOf(
+        "wave" to strings.vizStyleWave,
+        "bars" to strings.vizStyleBars,
+        "aurora" to strings.vizStyleAurora
+    )
+    val glassTotalCount = 11 + (if (settings.blurEnabled) 2 else 0) + (if (settings.playerVisualizerEnabled) 1 else 0)
     var gIdx = 0
     val blurIdx = gIdx++
     item(key = "blur_enabled") {
@@ -1523,6 +1621,72 @@ private fun LazyListScope.appearanceSettingsItems(
                 shape = pixelGroupShape(glassOpacityIdx, glassTotalCount),
                 testTag = "settings_glass_opacity_slider"
             )
+        }
+    }
+    val vizEnableIdx = gIdx++
+    item(key = "player_visualizer_enabled") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Waves,
+            title = strings.settingsVisualizerTitle,
+            subtitle = strings.settingsVisualizerSub,
+            checked = settings.playerVisualizerEnabled,
+            onCheckedChange = actions.onTogglePlayerVisualizer,
+            shape = pixelGroupShape(vizEnableIdx, glassTotalCount),
+            testTag = "settings_visualizer_switch"
+        )
+    }
+    if (settings.playerVisualizerEnabled) {
+        val vizStyleIdx = gIdx++
+        item(key = "player_visualizer_style") {
+            PixelGroupCard(shape = pixelGroupShape(vizStyleIdx, glassTotalCount)) {
+                SettingsOptionTitleRow(
+                    icon = Icons.Filled.GraphicEq,
+                    title = strings.settingsVisualizerStyleTitle
+                )
+                val previewMeter = remember {
+                    AudioMeterSnapshot(
+                        bassEnergy = 0.68f,
+                        midEnergy = 0.54f,
+                        peakEnergy = 0.78f,
+                        bars = listOf(0.45f, 0.72f, 0.88f, 0.62f, 0.54f, 0.82f, 0.68f, 0.48f, 0.76f, 0.58f, 0.44f, 0.62f)
+                    )
+                }
+                WavyProgressSeekBar(
+                    progress = 0.62f,
+                    isPlaying = true,
+                    animationsLevel = settings.animationsLevel,
+                    visualizerEnabled = true,
+                    visualizerStyle = settings.playerVisualizerStyle,
+                    audioMeter = previewMeter,
+                    activeColor = MaterialTheme.colorScheme.primary,
+                    secondaryColor = MaterialTheme.colorScheme.tertiary,
+                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                    onSeekFraction = {},
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    vizStyleOptions.forEach { (key, label) ->
+                        val selected = settings.playerVisualizerStyle == key
+                        FilterChip(
+                            selected = selected,
+                            onClick = { actions.onSelectPlayerVisualizerStyle(key) },
+                            label = {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("settings_viz_style_$key")
+                        )
+                    }
+                }
+            }
         }
     }
     val miniProgIdx = gIdx++
@@ -2609,24 +2773,38 @@ private fun LazyListScope.equalizerSettingsItems(
 ) {
     item(key = "sec_eq") { PixelSectionHeader(strings.settingsEqualizerTitle) }
     item(key = "open_eq") {
+        val openEqInteraction = remember { MutableInteractionSource() }
         PixelGroupCard(shape = pixelGroupShape(0, 2)) {
             Text(strings.menuEqualizerSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(
                 onClick = onOpenEqualizerSheet,
-                modifier = Modifier.fillMaxWidth().testTag("settings_open_eq_button")
+                interactionSource = openEqInteraction,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .expressivePressBounce(openEqInteraction, pressedScale = 1.04f)
+                    .testTag("settings_open_eq_button")
             ) {
                 Icon(Icons.Filled.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(strings.menuEqualizer)
+                Text(strings.menuEqualizer, fontWeight = FontWeight.SemiBold)
             }
         }
     }
     item(key = "reset_dsp") {
+        val resetDspInteraction = remember { MutableInteractionSource() }
         PixelGroupCard(shape = pixelGroupShape(1, 2)) {
             Text(strings.settingsResetDspSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(
                 onClick = onRequestResetDsp,
-                modifier = Modifier.fillMaxWidth().testTag("settings_reset_dsp_button")
+                interactionSource = resetDspInteraction,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .expressivePressBounce(resetDspInteraction, pressedScale = 1.04f)
+                    .testTag("settings_reset_dsp_button")
             ) {
                 Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -2638,26 +2816,34 @@ private fun LazyListScope.equalizerSettingsItems(
 
 private fun LazyListScope.storageSettingsItems(
     storageMb: String,
+    storageBreakdown: StorageBreakdown,
     actions: SystemSettingsActions,
     strings: AppStrings,
     onRequestClearCache: () -> Unit,
+    onRequestClearCoverCache: () -> Unit,
     onRequestClearHistory: () -> Unit
 ) {
     item(key = "storage_hero") {
+        val totalBytes = storageBreakdown.totalBytes.coerceAtLeast(1L).toFloat()
+        val offlineFrac = (storageBreakdown.offlineAudioBytes / totalBytes).coerceIn(0f, 1f)
+        val bundledFrac = (storageBreakdown.bundledAudioBytes / totalBytes).coerceIn(0f, 1f)
+        val coverFrac = (storageBreakdown.coverCacheBytes / totalBytes).coerceIn(0f, 1f)
+        val dbFrac = (storageBreakdown.databaseBytes / totalBytes).coerceIn(0f, 1f)
+
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        Brush.horizontalGradient(
+                        Brush.verticalGradient(
                             listOf(
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f),
-                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.22f)
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                                MaterialTheme.colorScheme.surfaceContainerHigh
                             )
                         )
                     )
@@ -2672,8 +2858,8 @@ private fun LazyListScope.storageSettingsItems(
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
+                                .size(48.dp)
+                                .clip(PolygonShape(ExpressivePolygons.Cookie8))
                                 .background(MaterialTheme.colorScheme.primaryContainer)
                         ) {
                             Icon(
@@ -2686,7 +2872,7 @@ private fun LazyListScope.storageSettingsItems(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = strings.storageStatusLabel,
+                                text = strings.storageTotalUsedLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
@@ -2698,17 +2884,115 @@ private fun LazyListScope.storageSettingsItems(
                             )
                         }
                     }
-                    FilledTonalButton(onClick = onRequestClearCache) {
-                        Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(strings.clearCacheBtn)
+
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.tertiaryContainer
+                    ) {
+                        Text(
+                            text = "${storageBreakdown.offlineFileCount} ${strings.storageTracksCountLabel}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
                     }
                 }
+
+                // 4-Segment Proportional Storage Bar
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(12.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                ) {
+                    if (offlineFrac > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .weight(offlineFrac)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
+                    if (bundledFrac > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .weight(bundledFrac)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.secondary)
+                        )
+                    }
+                    if (coverFrac > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .weight(coverFrac)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.tertiary)
+                        )
+                    }
+                    if (dbFrac > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .weight(dbFrac)
+                                .fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.outline)
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StorageLegendRow(
+                        color = MaterialTheme.colorScheme.primary,
+                        label = strings.storageOfflineAudioLabel,
+                        sizeText = formatSettingsBytes(storageBreakdown.offlineAudioBytes, strings.isEnglish)
+                    )
+                    StorageLegendRow(
+                        color = MaterialTheme.colorScheme.secondary,
+                        label = strings.storageBundledAudioLabel,
+                        sizeText = formatSettingsBytes(storageBreakdown.bundledAudioBytes, strings.isEnglish)
+                    )
+                    StorageLegendRow(
+                        color = MaterialTheme.colorScheme.tertiary,
+                        label = strings.storageCoverCacheLabel,
+                        sizeText = formatSettingsBytes(storageBreakdown.coverCacheBytes, strings.isEnglish)
+                    )
+                    StorageLegendRow(
+                        color = MaterialTheme.colorScheme.outline,
+                        label = strings.storageDatabaseLabel,
+                        sizeText = formatSettingsBytes(storageBreakdown.databaseBytes, strings.isEnglish)
+                    )
+                }
+
                 Text(
                     text = strings.settingsStorageSub,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilledTonalButton(
+                        onClick = onRequestClearCoverCache,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_clear_covers_button")
+                    ) {
+                        Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.storageClearCoversBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onRequestClearCache,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_clear_offline_button")
+                    ) {
+                        Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(strings.clearCacheBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
     }
@@ -2747,6 +3031,57 @@ private fun LazyListScope.storageSettingsItems(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StorageLegendRow(
+    color: Color,
+    label: String,
+    sizeText: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = sizeText,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun formatSettingsBytes(bytes: Long, isEnglish: Boolean): String {
+    val kbUnit = if (isEnglish) "KB" else "КБ"
+    val mbUnit = if (isEnglish) "MB" else "МБ"
+    val gbUnit = if (isEnglish) "GB" else "ГБ"
+    return when {
+        bytes >= 1024L * 1024L * 1024L -> "%.2f %s".format(bytes / (1024f * 1024f * 1024f), gbUnit)
+        bytes >= 1024L * 1024L -> "%.1f %s".format(bytes / (1024f * 1024f), mbUnit)
+        bytes >= 1024L -> "%.0f %s".format(bytes / 1024f, kbUnit)
+        else -> "0.0 $mbUnit"
     }
 }
 
@@ -2888,12 +3223,55 @@ private fun SpotifyAccountGroupCard(
 
 private fun LazyListScope.aboutSettingsItems(strings: AppStrings) {
     item(key = "about_hero") {
-        val emblemShape = remember { PolygonShape(ExpressivePolygons.Cookie8) }
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        AboutHeroInteractiveCard(strings = strings)
+    }
+
+    item(key = "about_shapes_showcase") {
+        AboutInteractiveShapesCard(strings = strings)
+    }
+
+    item(key = "sec_engine") { PixelSectionHeader(strings.aboutEngineTitle) }
+    item(key = "about_engine_card") { AboutEngineCard(strings = strings) }
+}
+
+@Composable
+private fun AboutHeroInteractiveCard(strings: AppStrings) {
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val morphCycle = remember {
+        listOf(
+            ExpressivePolygons.Cookie8,
+            ExpressivePolygons.SoftWave8,
+            ExpressivePolygons.Lotus10,
+            ExpressivePolygons.Clover4,
+            ExpressivePolygons.RippleBurst,
+            ExpressivePolygons.SunnyBurst
+        )
+    }
+    var morphIdx by remember { mutableIntStateOf(0) }
+    val emblemShape = remember(morphIdx) {
+        PolygonShape(morphCycle[morphIdx % morphCycle.size], rotationDegrees = 10f)
+    }
+    val spinAnim = remember { Animatable(0f) }
+    LaunchedEffect(morphIdx) {
+        if (morphIdx > 0) {
+            spinAnim.animateTo(
+                targetValue = spinAnim.value + 45f,
+                animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)
+            )
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            ExpressiveLivingBackdropShapes(
+                isAnimated = true,
+                modifier = Modifier.matchParentSize()
+            )
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
@@ -2901,8 +3279,8 @@ private fun LazyListScope.aboutSettingsItems(strings: AppStrings) {
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
-                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f),
+                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
                             )
                         )
                     )
@@ -2912,11 +3290,21 @@ private fun LazyListScope.aboutSettingsItems(strings: AppStrings) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(58.dp)
+                            .size(62.dp)
+                            .graphicsLayer { rotationZ = spinAnim.value }
                             .clip(emblemShape)
                             .background(MaterialTheme.colorScheme.primaryContainer)
+                            .clickable {
+                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                morphIdx = (morphIdx + 1) % morphCycle.size
+                            }
                     ) {
-                        Icon(Icons.Filled.Waves, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+                        Icon(
+                            imageVector = Icons.Filled.Waves,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(30.dp)
+                        )
                     }
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -2925,7 +3313,7 @@ private fun LazyListScope.aboutSettingsItems(strings: AppStrings) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "${strings.appName} v1.0",
+                                text = "${strings.appName} v${BuildConfig.VERSION_NAME}",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold
                             )
@@ -2933,13 +3321,19 @@ private fun LazyListScope.aboutSettingsItems(strings: AppStrings) {
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.tertiaryContainer
                             ) {
-                                Text(
-                                    text = strings.versionBetaBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                )
+                                ) {
+                                    LiveAnimatedWaveBadge(badgeSize = 14.dp, isAnimated = true)
+                                    Text(
+                                        text = strings.versionBetaBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(2.dp))
@@ -2958,9 +3352,79 @@ private fun LazyListScope.aboutSettingsItems(strings: AppStrings) {
             }
         }
     }
+}
 
-    item(key = "sec_engine") { PixelSectionHeader(strings.aboutEngineTitle) }
-    item(key = "about_engine_card") { AboutEngineCard(strings = strings) }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AboutInteractiveShapesCard(strings: AppStrings) {
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    val interactivePolygons = remember {
+        listOf(
+            ExpressivePolygons.SoftWave8,
+            ExpressivePolygons.Lotus10,
+            ExpressivePolygons.Cookie8,
+            ExpressivePolygons.Clover4,
+            ExpressivePolygons.SunnyBurst,
+            ExpressivePolygons.RippleBurst,
+            ExpressivePolygons.RibbonOval,
+            ExpressivePolygons.SoftOctagon
+        )
+    }
+    var activeTile by remember { mutableIntStateOf(0) }
+
+    PixelGroupCard(shape = RoundedCornerShape(22.dp)) {
+        SettingsOptionTitleRow(
+            icon = Icons.Filled.AutoAwesome,
+            title = strings.aboutInteractiveShapesHint
+        )
+        AnimatedMorphingShapeRibbon(
+            isAnimated = true,
+            itemSize = 28.dp,
+            interactive = true
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            interactivePolygons.forEachIndexed { idx, polygon ->
+                val isSelected = idx == activeTile
+                val shape = remember(polygon) { PolygonShape(polygon, rotationDegrees = idx * 8f) }
+                val tileScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.15f else 1f,
+                    animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+                    label = "aboutShapeTileScale_$idx"
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .graphicsLayer {
+                            scaleX = tileScale
+                            scaleY = tileScale
+                        }
+                        .clip(shape)
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.surfaceContainerHighest
+                        )
+                        .clickable {
+                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            activeTile = idx
+                        }
+                ) {
+                    LiveAnimatedWaveBadge(
+                        badgeSize = 20.dp,
+                        isAnimated = isSelected,
+                        waveColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                        secondaryWaveColor = if (isSelected) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.tertiary,
+                        containerColor = Color.Transparent
+                    )
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2969,7 +3433,13 @@ private fun AboutEngineCard(strings: AppStrings) {
     val supportedFormats = remember { listOf("FLAC", "WAV", "ALAC", "OPUS", "OGG", "MP3", "AAC") }
     PixelGroupCard(shape = RoundedCornerShape(20.dp)) {
         Text(
-            text = strings.versionEngineLabel,
+            text = strings.aboutArchitectureTitle,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = "${strings.versionEngineLabel} • v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -3077,15 +3547,19 @@ private fun PixelSwitchRow(
 ) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
+    val rowInteraction = remember { MutableInteractionSource() }
     Surface(
         onClick = {
             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onCheckedChange(!checked)
         },
+        interactionSource = rowInteraction,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .expressivePressBounce(rowInteraction, pressedScale = 1.015f)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -3189,14 +3663,17 @@ private fun <T> PixelChoicePickerRow(
     val hapticsEnabled = LocalHapticsEnabled.current
     var showSheet by remember { mutableStateOf(false) }
     val selectedLabel = options.firstOrNull { it.first == selected }?.second ?: ""
+    val rowInteraction = remember { MutableInteractionSource() }
 
     Surface(
         onClick = { showSheet = true },
+        interactionSource = rowInteraction,
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .fillMaxWidth()
+            .expressivePressBounce(rowInteraction, pressedScale = 1.015f)
             .minimumInteractiveComponentSize()
     ) {
         Row(
