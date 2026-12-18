@@ -622,6 +622,22 @@ interface AppStrings {
     val vizStyleAurora: String
     val settingsMotionBlurTitle: String
     val settingsMotionBlurSub: String
+    val settingsFullBleedArtworkTitle: String
+    val settingsFullBleedArtworkSub: String
+    val settingsShowBetaBadgeTitle: String
+    val settingsShowBetaBadgeSub: String
+    val settingsWavySeekbarTitle: String
+    val settingsWavySeekbarSub: String
+    val settingsSeekbarGlowTitle: String
+    val settingsSeekbarGlowSub: String
+    val settingsCoverFlowTitle: String
+    val settingsCoverFlowSub: String
+    val settingsMiniWaveBadgeTitle: String
+    val settingsMiniWaveBadgeSub: String
+    val settingsLiveHeaderWaveTitle: String
+    val settingsLiveHeaderWaveSub: String
+    val settingsStaggeredAnimTitle: String
+    val settingsStaggeredAnimSub: String
     val storageTotalUsedLabel: String
     val storageOfflineAudioLabel: String
     val storageBundledAudioLabel: String
@@ -1280,6 +1296,22 @@ object RussianStrings : AppStrings {
     override val vizStyleAurora: String = "Сияние"
     override val settingsMotionBlurTitle: String = "Размытие в движении"
     override val settingsMotionBlurSub: String = "Мягкий кинематографичный блюр при смене вкладок и жестах (Android 12+)"
+    override val settingsFullBleedArtworkTitle: String = "Обложка на весь верх экрана"
+    override val settingsFullBleedArtworkSub: String = "Полноширинная обложка от верхнего края с плавным переходом в плеер"
+    override val settingsShowBetaBadgeTitle: String = "Плашка «Волна • Бета-тест»"
+    override val settingsShowBetaBadgeSub: String = "Живой значок версии и статуса в шапке главного экрана"
+    override val settingsWavySeekbarTitle: String = "Волновой бегунок трека"
+    override val settingsWavySeekbarSub: String = "Ровная плавная синусоида вместо прямой полосы прогресса"
+    override val settingsSeekbarGlowTitle: String = "Свечение полосы перемотки"
+    override val settingsSeekbarGlowSub: String = "Мягкий цветной ореол вдоль активной линии воспроизведения"
+    override val settingsCoverFlowTitle: String = "3D Cover Flow в альбоме"
+    override val settingsCoverFlowSub: String = "Автоматическая 3D-карусель обложек при повороте смартфона"
+    override val settingsMiniWaveBadgeTitle: String = "Волна на мини-плеере"
+    override val settingsMiniWaveBadgeSub: String = "Компактный живой значок волны на миниатюре обложки"
+    override val settingsLiveHeaderWaveTitle: String = "Волна в шапке плеера"
+    override val settingsLiveHeaderWaveSub: String = "Анимированный индикатор рядом с заголовком «Сейчас играет»"
+    override val settingsStaggeredAnimTitle: String = "Плавное появление элементов"
+    override val settingsStaggeredAnimSub: String = "Единая пружинная анимация списков, профиля и настроек"
     override val storageTotalUsedLabel: String = "Занято данными Волны"
     override val storageOfflineAudioLabel: String = "Офлайн-треки"
     override val storageBundledAudioLabel: String = "Демо-коллекция"
@@ -1909,6 +1941,22 @@ object EnglishStrings : AppStrings {
     override val vizStyleAurora: String = "Aurora"
     override val settingsMotionBlurTitle: String = "Motion Blur Transitions"
     override val settingsMotionBlurSub: String = "Subtle cinematic blur during screen switches and gestures (Android 12+)"
+    override val settingsFullBleedArtworkTitle: String = "Edge-to-Edge Top Artwork"
+    override val settingsFullBleedArtworkSub: String = "Full-bleed top album cover fading smoothly into player controls"
+    override val settingsShowBetaBadgeTitle: String = "“Volna • Beta” Header Pill"
+    override val settingsShowBetaBadgeSub: String = "Live status and build badge at the top of Home"
+    override val settingsWavySeekbarTitle: String = "Wavy Progress Seekbar"
+    override val settingsWavySeekbarSub: String = "Silky smooth sine curve instead of a straight progress line"
+    override val settingsSeekbarGlowTitle: String = "Luminous Seekbar Glow"
+    override val settingsSeekbarGlowSub: String = "Soft ambient halo along the active playback progress track"
+    override val settingsCoverFlowTitle: String = "Landscape 3D Cover Flow"
+    override val settingsCoverFlowSub: String = "Automatic 3D cover carousel when rotating phones horizontally"
+    override val settingsMiniWaveBadgeTitle: String = "Mini-Player Wave Indicator"
+    override val settingsMiniWaveBadgeSub: String = "Live wave badge overlay on the mini-player cover thumbnail"
+    override val settingsLiveHeaderWaveTitle: String = "Player Header Wave Badge"
+    override val settingsLiveHeaderWaveSub: String = "Animated wave badge beside the Now Playing header"
+    override val settingsStaggeredAnimTitle: String = "Staggered Screen & Card Motion"
+    override val settingsStaggeredAnimSub: String = "Unified spring entrance and reveal animations in Profile & Settings"
     override val storageTotalUsedLabel: String = "Used by Volna"
     override val storageOfflineAudioLabel: String = "Offline Audio"
     override val storageBundledAudioLabel: String = "Demo Audio"

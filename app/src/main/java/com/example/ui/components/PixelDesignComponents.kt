@@ -8,11 +8,14 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -195,7 +198,11 @@ fun PixelGroupedNavRow(
         animationSpec = VolnaMotion.ButtonCornerSpring,
         label = "navRowCorner"
     )
-    val effectiveRowShape = if (isPressed) RoundedCornerShape(rowCornerState.value) else shape
+    val effectiveRowShape = if (isPressed || rowCornerState.value < 19.6.dp) {
+        RoundedCornerShape(rowCornerState.value)
+    } else {
+        shape
+    }
     Surface(
         onClick = {
             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -316,13 +323,23 @@ fun PixelGroupedSwitchRow(
         animationSpec = VolnaMotion.IconTiltSpring,
         label = "switchBadgeRot"
     )
+    val switchCornerState = animateDpAsState(
+        targetValue = if (isPressed) 12.dp else 20.dp,
+        animationSpec = VolnaMotion.ButtonCornerSpring,
+        label = "switchRowCorner"
+    )
+    val effectiveSwitchShape = if (isPressed || switchCornerState.value < 19.6.dp) {
+        RoundedCornerShape(switchCornerState.value)
+    } else {
+        shape
+    }
     Surface(
         onClick = {
             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onCheckedChange(!checked)
         },
         interactionSource = interaction,
-        shape = shape,
+        shape = effectiveSwitchShape,
         color = containerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
@@ -452,6 +469,16 @@ fun VolnaPixelDialog(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val badgeShape = remember { PolygonShape(ExpressivePolygons.Cookie8, rotationDegrees = 12f) }
+    val enterProgress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        enterProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.72f,
+                stiffness = 560f
+            )
+        )
+    }
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -467,6 +494,15 @@ fun VolnaPixelDialog(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .widthIn(max = 460.dp)
+                .graphicsLayer {
+                    val p = enterProgress.value
+                    val c = p.coerceIn(0f, 1f)
+                    alpha = c
+                    val sc = 0.90f + 0.10f * p
+                    scaleX = sc
+                    scaleY = sc
+                    translationY = (1f - p) * 18.dp.toPx()
+                }
         ) {
             Column(
                 horizontalAlignment = if (centerHeader) Alignment.CenterHorizontally else Alignment.Start,
@@ -475,13 +511,27 @@ fun VolnaPixelDialog(
                     .padding(horizontal = 22.dp, vertical = 20.dp)
             ) {
                 if (customBadge != null) {
-                    customBadge()
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            val b = 0.76f + 0.24f * enterProgress.value
+                            scaleX = b
+                            scaleY = b
+                        }
+                    ) {
+                        customBadge()
+                    }
                     Spacer(modifier = Modifier.height(14.dp))
                 } else if (badgeIcon != null) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(52.dp)
+                            .graphicsLayer {
+                                val b = 0.72f + 0.28f * enterProgress.value
+                                scaleX = b
+                                scaleY = b
+                                rotationZ = (1f - enterProgress.value) * -18f
+                            }
                             .clip(badgeShape)
                             .background(badgeColor)
                     ) {

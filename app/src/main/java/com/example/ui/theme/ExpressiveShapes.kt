@@ -437,7 +437,8 @@ class MorphPolygonShape(
             return Outline.Rectangle(Rect.Zero)
         }
         val clampedProgress = progress.coerceIn(0f, 1f)
-        val quantized = (clampedProgress * 200f).toInt() * 3600 + ((rotationDegrees % 360f) * 10f).toInt()
+        val normAngle = ((rotationDegrees % 360f) + 360f) % 360f
+        val quantized = (clampedProgress * 200f).toInt() * 3600 + (normAngle * 10f).toInt()
         val prev = cached
         if (prev != null && prev.size == size && prev.layoutDirection == layoutDirection && prev.quantizedKey == quantized) {
             return prev.outline
@@ -487,8 +488,8 @@ class MorphPathBuffer {
             return composePath
         }
         val clamped = progress.coerceIn(0f, 1f)
-        val qProg = (clamped * 180f).toInt()
-        val rotBucket = ((rotationDegrees % 360f) * 4f).toInt()
+        val qProg = (clamped * 64f).toInt()
+        val rotBucket = ((rotationDegrees % 360f) * 2f).toInt()
 
         if (cachedMorph === morph &&
             cachedQuantizedProgress == qProg &&

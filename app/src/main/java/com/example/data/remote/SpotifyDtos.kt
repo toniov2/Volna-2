@@ -47,6 +47,7 @@ data class SpotifyTrackDto(
     @Json(name = "duration_ms") val durationMs: Long = 0L,
     @Json(name = "preview_url") val previewUrl: String? = null,
     @Json(name = "uri") val uri: String? = null,
+    @Json(name = "external_urls") val externalUrls: Map<String, String> = emptyMap(),
     @Json(name = "artists") val artists: List<SpotifyArtistDto> = emptyList(),
     @Json(name = "album") val album: SpotifyAlbumDto? = null
 )
@@ -62,7 +63,9 @@ data class SpotifySavedTrackItemDto(
 
 @JsonClass(generateAdapter = true)
 data class SpotifySavedTracksResponse(
-    @Json(name = "items") val items: List<SpotifySavedTrackItemDto> = emptyList()
+    @Json(name = "items") val items: List<SpotifySavedTrackItemDto> = emptyList(),
+    @Json(name = "next") val next: String? = null,
+    @Json(name = "total") val total: Int = 0
 )
 
 @JsonClass(generateAdapter = true)
@@ -75,12 +78,16 @@ data class SpotifyPlaylistDto(
 
 @JsonClass(generateAdapter = true)
 data class SpotifyPlaylistsResponse(
-    @Json(name = "items") val items: List<SpotifyPlaylistDto> = emptyList()
+    @Json(name = "items") val items: List<SpotifyPlaylistDto> = emptyList(),
+    @Json(name = "next") val next: String? = null,
+    @Json(name = "total") val total: Int = 0
 )
 
 @JsonClass(generateAdapter = true)
 data class SpotifyPlaylistTracksResponse(
-    @Json(name = "items") val items: List<SpotifySavedTrackItemDto> = emptyList()
+    @Json(name = "items") val items: List<SpotifySavedTrackItemDto> = emptyList(),
+    @Json(name = "next") val next: String? = null,
+    @Json(name = "total") val total: Int = 0
 )
 
 @JsonClass(generateAdapter = true)

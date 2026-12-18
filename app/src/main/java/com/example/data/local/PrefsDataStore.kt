@@ -106,9 +106,14 @@ fun serializeDeviceEqProfilesJson(profiles: Map<String, DeviceEqProfile>): Strin
 @Immutable
 data class VolnaSettingsState(
     val offlineOnlyMode: Boolean = false,
-    val darkThemePref: String = "system", // "system", "dark", "light"
-    val dynamicColorPref: Boolean = true,
-    val accentPalettePreset: String = "dynamic", // "dynamic", "ocean", "emerald", "sunset", "violet"
+    val darkThemePref: String = "dark", // "system", "dark", "light"
+    val dynamicColorPref: Boolean = false,
+    val accentPalettePreset: String = "slate", // "dynamic", "slate", "teal", "ocean", "emerald", "sunset", "violet", "graphite", "indigo", "custom"
+    val customAccentHex: String = "#006B58",
+    val amoledModeEnabled: Boolean = false,
+    val useCustomFontEnabled: Boolean = true,
+    val liquidGlassEnabled: Boolean = false,
+    val hideNavTabs: Boolean = false,
     val languagePref: String = "ru", // "system", "ru", "en"
     val blurEnabled: Boolean = false,
     val blurRadiusDp: Float = 24f,
@@ -163,7 +168,7 @@ data class VolnaSettingsState(
     val showPlayerFileInfo: Boolean = true,
     val collageTemplate: String = "cosmic_swirl", // cosmic_swirl, vinyl_stack, wave_mosaic, bento_grid
     val autoSwitchCollage: Boolean = false,
-    val navBarStyle: String = "pill", // "pill", "default"
+    val navBarStyle: String = "pill", // "default" (Material 3), "pill"
     val navBarCompact: Boolean = false,
     val navBarCornerRadiusDp: Float = 26f,
     val immersiveLyricsMode: Boolean = false,
@@ -199,7 +204,35 @@ data class VolnaSettingsState(
     val motionBlurEnabled: Boolean = true,
     // Editable local user profile
     val userCustomName: String = "",
-    val userCustomAvatarUri: String? = null
+    val userCustomAvatarUri: String? = null,
+    // Deep Player & Chrome Customization
+    val fullBleedPlayerArtwork: Boolean = true,
+    val showBetaBadgeOnHome: Boolean = true,
+    val wavySeekbarEnabled: Boolean = true,
+    val seekbarGlowEnabled: Boolean = true,
+    val coverFlowEnabled: Boolean = true,
+    val showMiniPlayerWaveBadge: Boolean = true,
+    val showLiveNowPlayingBadge: Boolean = true,
+    val staggeredListAnimations: Boolean = false,
+    // LastWave feature parity settings
+    val autoPlaySimilarEnabled: Boolean = true,
+    val downloadSyncedLyricsEnabled: Boolean = true,
+    val autoDownloadLikedEnabled: Boolean = false,
+    val masterClarityEnabled: Boolean = false,
+    val podcastsEnabled: Boolean = true,
+    val classicTrackMenuEnabled: Boolean = false,
+    val stopOnSwipeAway: Boolean = false,
+    val excludedTrackIds: Set<String> = emptySet(),
+    val visibleHomeSections: Set<String> = DEFAULT_HOME_SECTIONS
+)
+
+val DEFAULT_HOME_SECTIONS: Set<String> = setOf(
+    "mood_chips",
+    "infinite_radio",
+    "quick_access",
+    "discover",
+    "recent",
+    "library_preview"
 )
 
 data class PersistedPlaybackSession(
@@ -316,6 +349,28 @@ class PrefsDataStore(private val context: Context) {
         val MOTION_BLUR_ENABLED = booleanPreferencesKey("motion_blur_enabled")
         val USER_CUSTOM_NAME = stringPreferencesKey("user_custom_name")
         val USER_CUSTOM_AVATAR_URI = stringPreferencesKey("user_custom_avatar_uri")
+        val FULL_BLEED_PLAYER_ARTWORK = booleanPreferencesKey("full_bleed_player_artwork")
+        val SHOW_BETA_BADGE_ON_HOME = booleanPreferencesKey("show_beta_badge_on_home")
+        val WAVY_SEEKBAR_ENABLED = booleanPreferencesKey("wavy_seekbar_enabled")
+        val SEEKBAR_GLOW_ENABLED = booleanPreferencesKey("seekbar_glow_enabled")
+        val COVER_FLOW_ENABLED = booleanPreferencesKey("cover_flow_enabled")
+        val SHOW_MINI_PLAYER_WAVE_BADGE = booleanPreferencesKey("show_mini_player_wave_badge")
+        val SHOW_LIVE_NOW_PLAYING_BADGE = booleanPreferencesKey("show_live_now_playing_badge")
+        val STAGGERED_LIST_ANIMATIONS = booleanPreferencesKey("staggered_list_animations")
+        val CUSTOM_ACCENT_HEX = stringPreferencesKey("custom_accent_hex")
+        val AMOLED_MODE_ENABLED = booleanPreferencesKey("amoled_mode_enabled")
+        val USE_CUSTOM_FONT_ENABLED = booleanPreferencesKey("use_custom_font_enabled")
+        val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
+        val HIDE_NAV_TABS = booleanPreferencesKey("hide_nav_tabs")
+        val AUTO_PLAY_SIMILAR = booleanPreferencesKey("auto_play_similar_enabled")
+        val DOWNLOAD_SYNCED_LYRICS = booleanPreferencesKey("download_synced_lyrics_enabled")
+        val AUTO_DOWNLOAD_LIKED = booleanPreferencesKey("auto_download_liked_enabled")
+        val MASTER_CLARITY = booleanPreferencesKey("master_clarity_enabled")
+        val PODCASTS_ENABLED = booleanPreferencesKey("podcasts_enabled")
+        val CLASSIC_TRACK_MENU = booleanPreferencesKey("classic_track_menu_enabled")
+        val STOP_ON_SWIPE_AWAY = booleanPreferencesKey("stop_on_swipe_away")
+        val EXCLUDED_TRACK_IDS = stringSetPreferencesKey("excluded_track_ids")
+        val VISIBLE_HOME_SECTIONS = stringSetPreferencesKey("visible_home_sections")
     }
 
     private fun resolveEffectiveClientId(customId: String?): String {
@@ -366,9 +421,14 @@ class PrefsDataStore(private val context: Context) {
 
         VolnaSettingsState(
             offlineOnlyMode = prefs[Keys.OFFLINE_ONLY_MODE] ?: false,
-            darkThemePref = prefs[Keys.DARK_THEME_PREF] ?: "system",
-            dynamicColorPref = prefs[Keys.DYNAMIC_COLOR_PREF] ?: true,
-            accentPalettePreset = prefs[Keys.ACCENT_PALETTE_PRESET] ?: "dynamic",
+            darkThemePref = prefs[Keys.DARK_THEME_PREF] ?: "dark",
+            dynamicColorPref = prefs[Keys.DYNAMIC_COLOR_PREF] ?: false,
+            accentPalettePreset = prefs[Keys.ACCENT_PALETTE_PRESET] ?: "slate",
+            customAccentHex = prefs[Keys.CUSTOM_ACCENT_HEX] ?: "#006B58",
+            amoledModeEnabled = prefs[Keys.AMOLED_MODE_ENABLED] ?: false,
+            useCustomFontEnabled = prefs[Keys.USE_CUSTOM_FONT_ENABLED] ?: true,
+            liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: false,
+            hideNavTabs = prefs[Keys.HIDE_NAV_TABS] ?: false,
             languagePref = prefs[Keys.LANGUAGE_PREF] ?: "ru",
             blurEnabled = prefs[Keys.BLUR_ENABLED] ?: false,
             blurRadiusDp = (prefs[Keys.BLUR_RADIUS_DP] ?: 24f).coerceIn(8f, 48f),
@@ -448,7 +508,24 @@ class PrefsDataStore(private val context: Context) {
             playerVisualizerStyle = prefs[Keys.PLAYER_VISUALIZER_STYLE] ?: "wave",
             motionBlurEnabled = prefs[Keys.MOTION_BLUR_ENABLED] ?: true,
             userCustomName = prefs[Keys.USER_CUSTOM_NAME] ?: "",
-            userCustomAvatarUri = prefs[Keys.USER_CUSTOM_AVATAR_URI]
+            userCustomAvatarUri = prefs[Keys.USER_CUSTOM_AVATAR_URI],
+            fullBleedPlayerArtwork = prefs[Keys.FULL_BLEED_PLAYER_ARTWORK] ?: true,
+            showBetaBadgeOnHome = prefs[Keys.SHOW_BETA_BADGE_ON_HOME] ?: true,
+            wavySeekbarEnabled = prefs[Keys.WAVY_SEEKBAR_ENABLED] ?: true,
+            seekbarGlowEnabled = prefs[Keys.SEEKBAR_GLOW_ENABLED] ?: true,
+            coverFlowEnabled = prefs[Keys.COVER_FLOW_ENABLED] ?: true,
+            showMiniPlayerWaveBadge = prefs[Keys.SHOW_MINI_PLAYER_WAVE_BADGE] ?: true,
+            showLiveNowPlayingBadge = prefs[Keys.SHOW_LIVE_NOW_PLAYING_BADGE] ?: true,
+            staggeredListAnimations = prefs[Keys.STAGGERED_LIST_ANIMATIONS] ?: false,
+            autoPlaySimilarEnabled = prefs[Keys.AUTO_PLAY_SIMILAR] ?: true,
+            downloadSyncedLyricsEnabled = prefs[Keys.DOWNLOAD_SYNCED_LYRICS] ?: true,
+            autoDownloadLikedEnabled = prefs[Keys.AUTO_DOWNLOAD_LIKED] ?: false,
+            masterClarityEnabled = prefs[Keys.MASTER_CLARITY] ?: false,
+            podcastsEnabled = prefs[Keys.PODCASTS_ENABLED] ?: true,
+            classicTrackMenuEnabled = prefs[Keys.CLASSIC_TRACK_MENU] ?: false,
+            stopOnSwipeAway = prefs[Keys.STOP_ON_SWIPE_AWAY] ?: false,
+            excludedTrackIds = prefs[Keys.EXCLUDED_TRACK_IDS] ?: emptySet(),
+            visibleHomeSections = prefs[Keys.VISIBLE_HOME_SECTIONS] ?: DEFAULT_HOME_SECTIONS
         )
     }
 
@@ -850,6 +927,102 @@ class PrefsDataStore(private val context: Context) {
 
     suspend fun setMotionBlurEnabled(enabled: Boolean) {
         context.volnaDataStore.edit { it[Keys.MOTION_BLUR_ENABLED] = enabled }
+    }
+
+    suspend fun setFullBleedPlayerArtwork(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.FULL_BLEED_PLAYER_ARTWORK] = enabled }
+    }
+
+    suspend fun setShowBetaBadgeOnHome(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SHOW_BETA_BADGE_ON_HOME] = enabled }
+    }
+
+    suspend fun setWavySeekbarEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.WAVY_SEEKBAR_ENABLED] = enabled }
+    }
+
+    suspend fun setSeekbarGlowEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SEEKBAR_GLOW_ENABLED] = enabled }
+    }
+
+    suspend fun setCoverFlowEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.COVER_FLOW_ENABLED] = enabled }
+    }
+
+    suspend fun setShowMiniPlayerWaveBadge(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SHOW_MINI_PLAYER_WAVE_BADGE] = enabled }
+    }
+
+    suspend fun setShowLiveNowPlayingBadge(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.SHOW_LIVE_NOW_PLAYING_BADGE] = enabled }
+    }
+
+    suspend fun setStaggeredListAnimations(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.STAGGERED_LIST_ANIMATIONS] = enabled }
+    }
+
+    suspend fun setCustomAccentHex(hex: String) {
+        val cleaned = hex.trim().let { if (it.startsWith("#")) it else "#$it" }
+        context.volnaDataStore.edit { it[Keys.CUSTOM_ACCENT_HEX] = cleaned }
+    }
+
+    suspend fun setAmoledModeEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.AMOLED_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setUseCustomFontEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.USE_CUSTOM_FONT_ENABLED] = enabled }
+    }
+
+    suspend fun setLiquidGlassEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.LIQUID_GLASS_ENABLED] = enabled }
+    }
+
+    suspend fun setHideNavTabs(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.HIDE_NAV_TABS] = enabled }
+    }
+
+    suspend fun setAutoPlaySimilarEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.AUTO_PLAY_SIMILAR] = enabled }
+    }
+
+    suspend fun setDownloadSyncedLyricsEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.DOWNLOAD_SYNCED_LYRICS] = enabled }
+    }
+
+    suspend fun setAutoDownloadLikedEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.AUTO_DOWNLOAD_LIKED] = enabled }
+    }
+
+    suspend fun setMasterClarityEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.MASTER_CLARITY] = enabled }
+    }
+
+    suspend fun setPodcastsEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.PODCASTS_ENABLED] = enabled }
+    }
+
+    suspend fun setClassicTrackMenuEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.CLASSIC_TRACK_MENU] = enabled }
+    }
+
+    suspend fun setStopOnSwipeAway(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.STOP_ON_SWIPE_AWAY] = enabled }
+    }
+
+    suspend fun setTrackExcluded(trackId: String, excluded: Boolean) {
+        context.volnaDataStore.edit { prefs ->
+            val current = prefs[Keys.EXCLUDED_TRACK_IDS] ?: emptySet()
+            prefs[Keys.EXCLUDED_TRACK_IDS] = if (excluded) current + trackId else current - trackId
+        }
+    }
+
+    suspend fun clearExcludedTracks() {
+        context.volnaDataStore.edit { it.remove(Keys.EXCLUDED_TRACK_IDS) }
+    }
+
+    suspend fun setVisibleHomeSections(sections: Set<String>) {
+        context.volnaDataStore.edit { it[Keys.VISIBLE_HOME_SECTIONS] = sections }
     }
 
     suspend fun addListeningTimeMs(deltaMs: Long) {

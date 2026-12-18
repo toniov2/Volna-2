@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.AssistChip
@@ -82,9 +83,18 @@ import com.example.ui.components.TrackListRow
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.components.rememberMorphCornerDp
 import com.example.ui.i18n.rememberAppStrings
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.width
+import com.example.ui.components.TrackArtwork
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
 import com.example.ui.theme.VolnaMotion
+import com.example.ui.theme.rememberArtworkPalette
 
 @Composable
 fun SearchScreen(
@@ -104,6 +114,8 @@ fun SearchScreen(
     onOpenTrackActions: (Track) -> Unit,
     modifier: Modifier = Modifier,
     blurEnabled: Boolean = true,
+    animationsLevel: String = "expressive",
+    isAmbientActive: Boolean = true,
     onAddToQueueNext: (Track) -> Unit = {},
     onSearchSubmit: (String) -> Unit = {}
 ) {
@@ -296,6 +308,18 @@ fun SearchScreen(
 
             item {
                 val rows = remember(genres, genreColumns) { genres.chunked(genreColumns) }
+                val sharedSpinState = if (animationsLevel != "minimal" && isAmbientActive) {
+                    val inf = rememberInfiniteTransition(label = "searchGenresSpin")
+                    inf.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 24000, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "searchGenresSpinDeg"
+                    )
+                } else null
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(horizontal = 16.dp)
@@ -322,6 +346,11 @@ fun SearchScreen(
                                     genreId = genre.id,
                                     title = localizedTitle,
                                     accentIndex = genre.accentIndex,
+                                    spinDegreesProvider = {
+                                        val base = sharedSpinState?.value ?: 0f
+                                        val dir = if (genre.accentIndex % 2 == 0) 1f else -1f
+                                        base * dir + genre.accentIndex * 27f
+                                    },
                                     onClick = { onQueryChange(genre.query) },
                                     modifier = Modifier.weight(1f)
                                 )
@@ -345,12 +374,120 @@ fun SearchScreen(
                 )
             }
         } else {
+            if (results.isNotEmpty()) {
+                item(key = "top_result_card", contentType = "top_result") {
+                    val topTrack = results.first()
+                    val topPalette = rememberArtworkPalette(
+                        artworkResName = topTrack.artworkResName,
+                        artworkUrl = topTrack.artworkUrl,
+                        enabled = true,
+                        fallbackAccent = MaterialTheme.colorScheme.primary,
+                        fallbackTopTint = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        fallbackBottomTint = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                    val cardBg = lerp(MaterialTheme.colorScheme.surfaceContainerHigh, topPalette.surfaceTopTint, 0.42f)
+                    val onCard = if (cardBg.luminance() > 0.50f) Color(0xFF10161D) else Color(0xFFF1F5FA)
+                    Surface(
+                        onClick = { onPlayTrack(topTrack, results) },
+                        shape = RoundedCornerShape(24.dp),
+                        color = cardBg,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("search_top_result_card")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            cardBg,
+                                            topPalette.surfaceTopTint.copy(alpha = 0.52f)
+                                        )
+                                    )
+                                )
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                TrackArtwork(
+                                    artworkResName = topTrack.artworkResName,
+                                    artworkUrl = topTrack.artworkUrl,
+                                    contentDescription = topTrack.title,
+                                    shape = RoundedCornerShape(16.dp),
+                                    maxDecodeSizePx = 220,
+                                    modifier = Modifier.size(68.dp)
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = onCard.copy(alpha = 0.14f)
+                                        ) {
+                                            Text(
+                                                text = if (strings.isEnglish) "TOP • SONG" else "ТОП • ТРЕК",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = onCard,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = topTrack.audioFormat,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = onCard.copy(alpha = 0.72f)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(5.dp))
+                                    Text(
+                                        text = topTrack.title,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = onCard,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = topTrack.artist,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = onCard.copy(alpha = 0.76f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Surface(
+                                    onClick = { onPlayTrack(topTrack, results) },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = strings.playCd,
+                                            modifier = Modifier.size(26.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             item {
                 Text(
                     text = "${strings.searchFoundPrefix} ${results.size}",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
         }
@@ -461,6 +598,7 @@ private fun GenreExpressiveCard(
     genreId: String,
     title: String,
     accentIndex: Int,
+    spinDegreesProvider: () -> Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -515,16 +653,6 @@ private fun GenreExpressiveCard(
     }
     val emblemShape = remember(polygon) { PolygonShape(polygon) }
     val cardShape = RoundedCornerShape(cardCorner)
-    val inf = rememberInfiniteTransition(label = "genreEmblem_$genreId")
-    val slowSpin by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 22000 + (accentIndex % 3) * 4000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "genreSpin_$genreId"
-    )
 
     Box(
         modifier = modifier
@@ -545,7 +673,7 @@ private fun GenreExpressiveCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { rotationZ = slowSpin }
+                    .graphicsLayer { rotationZ = spinDegreesProvider() }
                     .clip(emblemShape)
                     .background(fg.copy(alpha = 0.17f))
             )

@@ -24,6 +24,7 @@ import com.example.data.model.TrackSource
 import com.example.data.remote.LrclibLyricsFetcher
 import com.example.data.remote.SpotifyAuthApi
 import com.example.data.remote.SpotifyPkceHelper
+import com.example.data.remote.SpotifyPlaylistDto
 import com.example.data.remote.SpotifyTrackDto
 import com.example.data.remote.SpotifyWebApi
 import com.example.data.remote.WikipediaArtistInfo
@@ -659,13 +660,14 @@ class MusicRepository private constructor(appContext: Context) {
         }
     }
 
-    private suspend fun getValidBearerToken(): String? {
-        val token = prefs.getAccessToken() ?: return null
+    private suspend fun getValidBearerToken(forceRefresh: Boolean = false): String? {
+        val token = prefs.getAccessToken()
         val expiresAt = prefs.getExpiresAtMs()
-        if (System.currentTimeMillis() < expiresAt - 60_000L) {
+        if (!forceRefresh && !token.isNullOrBlank() && System.currentTimeMillis() < expiresAt - 60_000L) {
             return "Bearer $token"
         }
-        val refresh = prefs.getRefreshToken() ?: return "Bearer $token"
+        val refresh = prefs.getRefreshToken()
+            ?: return if (!forceRefresh && !token.isNullOrBlank() && System.currentTimeMillis() < expiresAt) "Bearer $token" else null
         return try {
             val clientId = prefs.getEffectiveSpotifyClientId()
             val refreshed = spotifyAuthApi.refreshToken(
@@ -675,12 +677,29 @@ class MusicRepository private constructor(appContext: Context) {
             prefs.saveTokens(refreshed.accessToken, refreshed.refreshToken ?: refresh, refreshed.expiresIn)
             "Bearer ${refreshed.accessToken}"
         } catch (_: Exception) {
-            "Bearer $token"
+            if (!forceRefresh && !token.isNullOrBlank()) "Bearer $token" else null
+        }
+    }
+
+    private suspend fun <T> withSpotifyBearer(
+        initialBearer: String,
+        call: suspend (String) -> T
+    ): T {
+        return try {
+            call(initialBearer)
+        } catch (err: HttpException) {
+            if (err.code() == 401) {
+                val refreshed = getValidBearerToken(forceRefresh = true)
+                    ?: throw err
+                call(refreshed)
+            } else {
+                throw err
+            }
         }
     }
 
     suspend fun syncSpotifyLibrary(): Result<Int> = withContext(Dispatchers.IO) {
-        val bearer = getValidBearerToken()
+        val initialBearer = getValidBearerToken()
             ?: return@withContext Result.failure(IllegalStateException("Нет активного токена Spotify"))
         return@withContext try {
             val langPref = prefs.settingsFlow.first().languagePref
@@ -695,7 +714,9 @@ class MusicRepository private constructor(appContext: Context) {
                 }
             }
 
-            val profileRes = runCatching { spotifyWebApi.getCurrentUser(bearer) }
+            val profileRes = runCatching {
+                withSpotifyBearer(initialBearer) { bearer -> spotifyWebApi.getCurrentUser(bearer) }
+            }
             profileRes.onSuccess { user ->
                 prefs.saveUserProfile(
                     name = user.displayName ?: user.id,
@@ -704,77 +725,123 @@ class MusicRepository private constructor(appContext: Context) {
                 )
             }.onFailure { recordHttpFailure(it) }
 
+            val activeBearer = getValidBearerToken() ?: initialBearer
             var syncedTracksCount = 0
-            val savedPage1 = runCatching { spotifyWebApi.getSavedTracks(bearer, limit = 50, offset = 0) }
-            savedPage1.onSuccess { saved ->
-                val savedEntities = saved.items.mapNotNull {
+
+            // Paginate saved tracks (up to 500 tracks)
+            var savedOffset = 0
+            var savedFailed = false
+            do {
+                val pageRes = runCatching {
+                    withSpotifyBearer(activeBearer) { bearer ->
+                        spotifyWebApi.getSavedTracks(bearer, limit = 50, offset = savedOffset)
+                    }
+                }
+                val page = pageRes.getOrNull()
+                if (page == null) {
+                    if (savedOffset == 0) savedFailed = true
+                    pageRes.exceptionOrNull()?.let { recordHttpFailure(it) }
+                    break
+                }
+                val savedEntities = page.items.mapNotNull {
                     it.resolvedTrack()?.toTrackEntity(isLiked = true)
                 }
                 if (savedEntities.isNotEmpty()) {
                     savedEntities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
                     syncedTracksCount += savedEntities.size
                 }
-                if (saved.items.size >= 50) {
-                    runCatching { spotifyWebApi.getSavedTracks(bearer, limit = 50, offset = 50) }
-                        .onSuccess { page2 ->
-                            val extra = page2.items.mapNotNull { it.resolvedTrack()?.toTrackEntity(isLiked = true) }
-                            if (extra.isNotEmpty()) {
-                                dao.upsertTracks(extra)
-                                syncedTracksCount += extra.size
-                            }
-                        }
+                savedOffset += 50
+            } while (!page.next.isNullOrBlank() && savedOffset < 500)
+
+            // Top tracks with short_term -> medium_term fallback
+            runCatching {
+                withSpotifyBearer(activeBearer) { bearer ->
+                    val shortTop = spotifyWebApi.getTopTracks(bearer, limit = 30, timeRange = "short_term")
+                    if (shortTop.items.isNotEmpty()) shortTop
+                    else spotifyWebApi.getTopTracks(bearer, limit = 30, timeRange = "medium_term")
+                }
+            }.onSuccess { top ->
+                val topEntities = top.items
+                    .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+                    .map { it.toTrackEntity(isLiked = false) }
+                if (topEntities.isNotEmpty()) {
+                    dao.upsertTracks(topEntities)
+                    val mixPl = PlaylistEntity(
+                        id = "sp_pl_top_tracks",
+                        name = if (isEn) "Spotify Top Tracks" else "Топ треков Spotify",
+                        description = if (isEn) "Synced from your Spotify listening" else "Синхронизировано из истории Spotify",
+                        artworkUrl = topEntities.firstNotNullOfOrNull { it.artworkUrl },
+                        isSpotifySynced = true
+                    )
+                    dao.insertPlaylistWithTracks(mixPl, topEntities.map { it.id })
+                    syncedTracksCount += topEntities.size
                 }
             }.onFailure { recordHttpFailure(it) }
 
-            runCatching { spotifyWebApi.getTopTracks(bearer, limit = 30) }
-                .onSuccess { top ->
-                    val topEntities = top.items
-                        .filter { it.id.isNotBlank() && it.name.isNotBlank() }
-                        .map { it.toTrackEntity(isLiked = false) }
-                    if (topEntities.isNotEmpty()) {
-                        dao.upsertTracks(topEntities)
-                        val mixPl = PlaylistEntity(
-                            id = "sp_pl_top_tracks",
-                            name = if (isEn) "Spotify Top Tracks" else "Топ треков Spotify",
-                            description = if (isEn) "Synced from your Spotify listening" else "Синхронизировано из истории Spotify",
-                            artworkUrl = topEntities.firstNotNullOfOrNull { it.artworkUrl },
-                            isSpotifySynced = true
-                        )
-                        dao.insertPlaylistWithTracks(mixPl, topEntities.map { it.id })
-                        syncedTracksCount += topEntities.size
+            runCatching {
+                withSpotifyBearer(activeBearer) { bearer ->
+                    spotifyWebApi.getRecentlyPlayedTracks(bearer, limit = 30)
+                }
+            }.onSuccess { recent ->
+                val recentEntities = recent.items
+                    .mapNotNull { it.resolvedTrack()?.toTrackEntity(isLiked = false) }
+                if (recentEntities.isNotEmpty()) {
+                    dao.upsertTracks(recentEntities)
+                    syncedTracksCount += recentEntities.size
+                }
+            }
+
+            // Paginate user playlists (up to 150 playlists)
+            val allPlaylists = mutableListOf<SpotifyPlaylistDto>()
+            var playlistOffset = 0
+            var playlistsFailed = false
+            do {
+                val playlistsPageRes = runCatching {
+                    withSpotifyBearer(activeBearer) { bearer ->
+                        spotifyWebApi.getUserPlaylists(bearer, limit = 50, offset = playlistOffset)
                     }
                 }
-
-            runCatching { spotifyWebApi.getRecentlyPlayedTracks(bearer, limit = 25) }
-                .onSuccess { recent ->
-                    val recentEntities = recent.items
-                        .mapNotNull { it.resolvedTrack()?.toTrackEntity(isLiked = false) }
-                    if (recentEntities.isNotEmpty()) {
-                        dao.upsertTracks(recentEntities)
-                        syncedTracksCount += recentEntities.size
-                    }
+                val plPage = playlistsPageRes.getOrNull()
+                if (plPage == null) {
+                    if (playlistOffset == 0) playlistsFailed = true
+                    playlistsPageRes.exceptionOrNull()?.let { recordHttpFailure(it) }
+                    break
                 }
+                allPlaylists += plPage.items
+                playlistOffset += 50
+            } while (!plPage.next.isNullOrBlank() && playlistOffset < 150)
 
-            val playlistsRes = runCatching { spotifyWebApi.getUserPlaylists(bearer) }
-            playlistsRes.onFailure { recordHttpFailure(it) }
-
-            val playlistItems = playlistsRes.getOrNull()?.items.orEmpty()
-            for (pl in playlistItems) {
-                val itemsRes = runCatching { spotifyWebApi.getPlaylistItems(bearer, pl.id) }
-                    .recoverCatching { err ->
-                        if (err is HttpException && err.code() in setOf(400, 404, 405)) {
-                            spotifyWebApi.getPlaylistTracks(bearer, pl.id)
-                        } else {
-                            throw err
+            for (pl in allPlaylists) {
+                val collectedTrackEntities = mutableListOf<TrackEntity>()
+                var itemOffset = 0
+                do {
+                    val itemsRes = runCatching {
+                        withSpotifyBearer(activeBearer) { bearer ->
+                            try {
+                                spotifyWebApi.getPlaylistItems(bearer, pl.id, limit = 50, offset = itemOffset)
+                            } catch (err: HttpException) {
+                                if (err.code() in setOf(400, 404, 405)) {
+                                    spotifyWebApi.getPlaylistTracks(bearer, pl.id, limit = 50, offset = itemOffset)
+                                } else {
+                                    throw err
+                                }
+                            }
                         }
                     }
-                itemsRes.onFailure { recordHttpFailure(it) }
+                    val itemsPage = itemsRes.getOrNull()
+                    if (itemsPage == null) {
+                        itemsRes.exceptionOrNull()?.let { recordHttpFailure(it) }
+                        break
+                    }
+                    val pageEntities = itemsPage.items
+                        .mapNotNull { it.resolvedTrack()?.toTrackEntity(isLiked = false) }
+                    collectedTrackEntities += pageEntities
+                    itemOffset += 50
+                } while (!itemsPage.next.isNullOrBlank() && itemOffset < 250)
 
-                val trackEntities = itemsRes.getOrNull()?.items.orEmpty()
-                    .mapNotNull { it.resolvedTrack()?.toTrackEntity(isLiked = false) }
-                if (trackEntities.isNotEmpty()) {
-                    trackEntities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
-                    syncedTracksCount += trackEntities.size
+                if (collectedTrackEntities.isNotEmpty()) {
+                    collectedTrackEntities.chunked(150).forEach { batch -> dao.upsertTracks(batch) }
+                    syncedTracksCount += collectedTrackEntities.size
                 }
                 val plEntity = PlaylistEntity(
                     id = "sp_pl_${pl.id}",
@@ -783,12 +850,12 @@ class MusicRepository private constructor(appContext: Context) {
                     artworkUrl = pl.images.firstOrNull()?.url,
                     isSpotifySynced = true
                 )
-                dao.insertPlaylistWithTracks(plEntity, trackEntities.map { it.id })
+                dao.insertPlaylistWithTracks(plEntity, collectedTrackEntities.map { it.id })
             }
 
             val err = firstHttpError
-            val allCoreFailed = profileRes.isFailure && savedPage1.isFailure && playlistsRes.isFailure
-            if (err != null && (allCoreFailed || (syncedTracksCount == 0 && playlistItems.isEmpty() && (err.code() == 401 || err.code() == 403)))) {
+            val allCoreFailed = profileRes.isFailure && savedFailed && playlistsFailed
+            if (err != null && (allCoreFailed || (syncedTracksCount == 0 && allPlaylists.isEmpty() && (err.code() == 401 || err.code() == 403)))) {
                 return@withContext Result.failure(
                     IllegalStateException(classifySpotifyHttpError(err.code(), firstHttpBody, isEn), err)
                 )
@@ -801,10 +868,12 @@ class MusicRepository private constructor(appContext: Context) {
 
     suspend fun searchSpotifyTracks(query: String): Result<List<Track>> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext Result.success(emptyList())
-        val bearer = getValidBearerToken()
+        val initialBearer = getValidBearerToken()
             ?: return@withContext Result.success(emptyList())
         return@withContext try {
-            val response = spotifyWebApi.searchTracks(bearer, query)
+            val response = withSpotifyBearer(initialBearer) { bearer ->
+                spotifyWebApi.searchTracks(bearer, query)
+            }
             val entities = response.tracks?.items.orEmpty().map { it.toTrackEntity(isLiked = false) }
             if (entities.isNotEmpty()) {
                 dao.upsertTracks(entities)

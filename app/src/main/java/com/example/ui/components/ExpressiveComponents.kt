@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -107,6 +108,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -207,22 +209,18 @@ fun rememberMorphCornerDp(
 @Composable
 fun Modifier.expressivePressBounce(
     interactionSource: MutableInteractionSource,
-    pressedScale: Float = 1.07f
+    pressedScale: Float = 1.035f
 ): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scaleXState = animateFloatAsState(
-        targetValue = if (isPressed) pressedScale else 1f,
+    val safeTarget = if (pressedScale < 0.95f) 0.97f else pressedScale
+    val scaleState = animateFloatAsState(
+        targetValue = if (isPressed) safeTarget else 1f,
         animationSpec = VolnaMotion.ButtonScaleSpring,
-        label = "pressBounceX"
-    )
-    val scaleYState = animateFloatAsState(
-        targetValue = if (isPressed) (pressedScale * 0.94f) else 1f,
-        animationSpec = VolnaMotion.ButtonScaleSpring,
-        label = "pressBounceY"
+        label = "pressBounceUniform"
     )
     return this.graphicsLayer {
-        scaleX = scaleXState.value
-        scaleY = scaleYState.value
+        scaleX = scaleState.value
+        scaleY = scaleState.value
     }
 }
 
@@ -476,7 +474,10 @@ fun TrackArtwork(
 
     Box(
         modifier = modifier
-            .clip(shape)
+            .graphicsLayer {
+                clip = true
+                this.shape = shape
+            }
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
@@ -578,6 +579,17 @@ fun AccountAvatarButton(
     )
     val haloMorph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Cookie8) }
     val haloBuffer = remember { MorphPathBuffer() }
+    var tapCount by remember { mutableIntStateOf(0) }
+    val tapBurst = remember { Animatable(0f) }
+    LaunchedEffect(tapCount) {
+        if (tapCount > 0) {
+            tapBurst.snapTo(1f)
+            tapBurst.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.42f, stiffness = 420f)
+            )
+        }
+    }
     val haloProgressState = animateFloatAsState(
         targetValue = if (isPressed) 1f else 0f,
         animationSpec = spring(
@@ -599,7 +611,7 @@ fun AccountAvatarButton(
 
     Box(
         modifier = modifier
-            .expressivePressBounce(interactionSource, pressedScale = 1.09f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.11f)
             .size(48.dp)
             .minimumInteractiveComponentSize()
     ) {
@@ -608,13 +620,18 @@ fun AccountAvatarButton(
             modifier = Modifier
                 .size(44.dp)
                 .align(Alignment.Center)
+                .graphicsLayer {
+                    val sc = 1f + tapBurst.value * 0.12f
+                    scaleX = sc
+                    scaleY = sc
+                }
                 .drawBehind {
                     val path = haloBuffer.build(
                         morph = haloMorph,
-                        progress = haloProgressState.value,
+                        progress = maxOf(haloProgressState.value, tapBurst.value).coerceIn(0f, 1f),
                         width = size.width,
                         height = size.height,
-                        rotationDegrees = haloRotState.value
+                        rotationDegrees = haloRotState.value + tapBurst.value * 30f
                     )
                     drawPath(path = path, color = containerColor)
                     drawPath(
@@ -626,7 +643,10 @@ fun AccountAvatarButton(
                 .clickable(
                     interactionSource = interactionSource,
                     indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
-                    onClick = onClick
+                    onClick = {
+                        tapCount += 1
+                        onClick()
+                    }
                 )
         ) {
             if (!effectiveAvatar.isNullOrBlank()) {
@@ -1062,6 +1082,17 @@ fun PlayPauseMorphIcon(
         Modifier
     }
 
+    val density = LocalDensity.current
+    val cornerStroke = remember(density) {
+        with(density) {
+            Stroke(
+                width = 2.0.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        }
+    }
+
     Canvas(modifier = modifier.then(semanticsModifier).size(size)) {
         val t = morphT.coerceIn(0f, 1f)
         val w = this.size.width
@@ -1086,11 +1117,6 @@ fun PlayPauseMorphIcon(
         rightPath.lineTo(lx(0.495f, 0.585f), ly(0.675f, 0.81f))
         rightPath.close()
 
-        val cornerStroke = Stroke(
-            width = 2.0.dp.toPx(),
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round
-        )
         drawPath(path = leftPath, color = tint)
         drawPath(path = leftPath, color = tint, style = cornerStroke)
         drawPath(path = rightPath, color = tint)
@@ -1112,6 +1138,8 @@ fun WavyProgressSeekBar(
     visualizerEnabled: Boolean = false,
     visualizerStyle: String = "wave",
     audioMeter: AudioMeterSnapshot = AudioMeterSnapshot(),
+    wavyEnabled: Boolean = true,
+    glowEnabled: Boolean = true,
     activeColor: Color = MaterialTheme.colorScheme.primary,
     secondaryColor: Color = MaterialTheme.colorScheme.tertiary,
     trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1168,31 +1196,29 @@ fun WavyProgressSeekBar(
         }
     }
 
-    val animateWave = isPlaying && !isDragging && animationsLevel != "minimal"
-    val showIdleCurve = visualizerEnabled && !isDragging && animationsLevel != "minimal"
+    val animateWave = wavyEnabled && isPlaying && !isDragging && animationsLevel != "minimal"
 
     val amplitudeState = animateFloatAsState(
         targetValue = when {
-            animateWave -> if (animationsLevel == "expressive") 1.0f else 0.76f
-            showIdleCurve -> 0.28f
+            animateWave -> if (animationsLevel == "expressive") 1.0f else 0.78f
             else -> 0f
         },
-        animationSpec = spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
         label = "waveAmp"
     )
     val smoothBassState = animateFloatAsState(
-        targetValue = if (visualizerEnabled && isPlaying) audioMeter.bassEnergy.coerceIn(0.24f, 1f) else 0.18f,
-        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (visualizerEnabled && isPlaying) audioMeter.bassEnergy.coerceIn(0.24f, 1f) else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
         label = "seekSmoothBass"
     )
     val smoothMidState = animateFloatAsState(
-        targetValue = if (visualizerEnabled && isPlaying) audioMeter.midEnergy.coerceIn(0.20f, 1f) else 0.18f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (visualizerEnabled && isPlaying) audioMeter.midEnergy.coerceIn(0.20f, 1f) else 0f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
         label = "seekSmoothMid"
     )
 
-    val keepWaveRunning by remember(animateWave, showIdleCurve) {
-        derivedStateOf { animateWave || showIdleCurve || amplitudeState.value > 0.01f }
+    val keepWaveRunning by remember(animateWave) {
+        derivedStateOf { animateWave || amplitudeState.value > 0.008f }
     }
     val waveInfinitePhaseState = if (keepWaveRunning) {
         val waveInfinite = rememberInfiniteTransition(label = "wavySeek")
@@ -1200,7 +1226,7 @@ fun WavyProgressSeekBar(
             initialValue = 0f,
             targetValue = (2f * PI).toFloat(),
             animationSpec = infiniteRepeatable(
-                animation = tween(if (isPlaying) 2100 else 4200, easing = LinearEasing),
+                animation = tween(2200, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart
             ),
             label = "wavePhase"
@@ -1226,6 +1252,7 @@ fun WavyProgressSeekBar(
     val reusablePath = remember { Path() }
     val secondaryWavePath = remember { Path() }
     val tertiaryWavePath = remember { Path() }
+    val quaternaryWavePath = remember { Path() }
 
     fun mapXToFraction(xPx: Float): Float {
         val usable = (widthPx - padPx * 2f).coerceAtLeast(1f)
@@ -1348,21 +1375,27 @@ fun WavyProgressSeekBar(
             val activeEndX = (thumbCenterX - gapHalfPx).coerceAtMost(trackEndX)
             if (activeEndX > pad + 1f) {
                 val activeStroke = if (stickActive) 4.8.dp.toPx() else if (visualizerEnabled) 3.8.dp.toPx() else 4.0.dp.toPx()
-                if (amplitude <= 0.01f) {
-                    drawLine(
-                        color = activeColor.copy(alpha = 0.16f),
-                        start = Offset(pad, cy),
-                        end = Offset(activeEndX, cy),
-                        strokeWidth = activeStroke + 7.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = activeColor.copy(alpha = 0.30f),
-                        start = Offset(pad, cy),
-                        end = Offset(activeEndX, cy),
-                        strokeWidth = activeStroke + 2.8.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
+                val isBrightAccent = activeColor.luminance() > 0.52f
+                val outerGlowAlpha = if (isBrightAccent) 0.12f else 0.18f
+                val innerGlowAlpha = if (isBrightAccent) 0.22f else 0.30f
+
+                if (!wavyEnabled || amplitude <= 0.01f) {
+                    if (glowEnabled) {
+                        drawLine(
+                            color = activeColor.copy(alpha = outerGlowAlpha),
+                            start = Offset(pad, cy),
+                            end = Offset(activeEndX, cy),
+                            strokeWidth = activeStroke + 6.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = activeColor.copy(alpha = innerGlowAlpha),
+                            start = Offset(pad, cy),
+                            end = Offset(activeEndX, cy),
+                            strokeWidth = activeStroke + 2.4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
                     drawLine(
                         color = activeColor,
                         start = Offset(pad, cy),
@@ -1373,57 +1406,69 @@ fun WavyProgressSeekBar(
                 } else {
                     val activeSpan = (activeEndX - pad).coerceAtLeast(1f)
                     val ampPx = if (visualizerEnabled) {
-                        (5.2.dp.toPx() + smoothBass * 6.4.dp.toPx()) * amplitude
+                        (4.2.dp.toPx() + smoothBass * 4.2.dp.toPx()) * amplitude
                     } else {
-                        2.9.dp.toPx() * amplitude
+                        3.15.dp.toPx() * amplitude
                     }
                     val waveLenPx = if (visualizerEnabled) 30.dp.toPx() else 28.dp.toPx()
-                    val step = 2.8.dp.toPx()
+                    val step = 1.4.dp.toPx()
+                    val twoPi = 2f * PI.toFloat()
 
                     reusablePath.reset()
-                    secondaryWavePath.reset()
-                    tertiaryWavePath.reset()
+                    if (visualizerEnabled) {
+                        secondaryWavePath.reset()
+                        tertiaryWavePath.reset()
+                    }
 
                     var x = pad
                     var started = false
                     while (true) {
                         val cx = x.coerceAtMost(activeEndX)
                         val localFrac = ((cx - pad) / activeSpan).coerceIn(0f, 1f)
-                        val taper = if (visualizerEnabled) {
-                            sin(localFrac * PI.toFloat()).coerceAtLeast(0.26f)
+                        val edgeFade = sin(localFrac * PI.toFloat()).coerceAtLeast(0.28f)
+                        val smoothMeter = if (visualizerEnabled && meterBars.isNotEmpty()) {
+                            val fIdx = localFrac * (meterBars.size - 1)
+                            val lo = fIdx.toInt().coerceIn(0, meterBars.lastIndex)
+                            val hi = (lo + 1).coerceIn(0, meterBars.lastIndex)
+                            val fracIdx = fIdx - lo
+                            val blended = meterBars[lo] * (1f - fracIdx) + meterBars[hi] * fracIdx
+                            0.84f + blended.coerceIn(0f, 1f) * 0.42f
                         } else {
                             1f
                         }
-                        val meterMod = if (visualizerEnabled && meterBars.isNotEmpty()) {
-                            val idx = (localFrac * (meterBars.size - 1)).roundToInt().coerceIn(0, meterBars.lastIndex)
-                            0.68f + meterBars[idx].coerceIn(0f, 1f) * 0.95f
-                        } else {
-                            1f
-                        }
-                        val wave = sin((cx / waveLenPx) * 2f * PI.toFloat() - wavePhase)
-                        val ripple = 0.32f * sin((cx / (waveLenPx * 0.52f)) * 2f * PI.toFloat() - wavePhase * 2f)
-                        val y1 = cy + ampPx * taper * meterMod * (wave + ripple)
 
-                        val y2 = if (visualizerEnabled) {
-                            val secondaryAmp = ampPx * (0.72f + 0.36f * smoothMid) * taper
-                            val altPhase = if (visualizerStyle == "aurora") -wavePhase * 1.3f + 1.2f else -wavePhase * 2f + 1.4f
-                            cy + secondaryAmp * sin((cx / (waveLenPx * 1.20f)) * 2f * PI.toFloat() + altPhase)
-                        } else y1
-
-                        val y3 = if (visualizerEnabled && visualizerStyle == "aurora") {
-                            val thirdAmp = ampPx * 0.52f * taper
-                            cy + thirdAmp * sin((cx / (waveLenPx * 0.85f)) * 2f * PI.toFloat() + wavePhase * 1.6f + 2.4f)
-                        } else y1
+                        val theta = (cx / waveLenPx) * twoPi - wavePhase
+                        val y1 = cy + ampPx * edgeFade * smoothMeter * sin(theta)
 
                         if (!started) {
                             reusablePath.moveTo(cx, y1)
-                            secondaryWavePath.moveTo(cx, y2)
-                            tertiaryWavePath.moveTo(cx, y3)
+                            if (visualizerEnabled) {
+                                val secondaryAmp = ampPx * (0.58f + 0.18f * smoothMid) * edgeFade
+                                val y2 = if (visualizerStyle == "aurora") {
+                                    cy + secondaryAmp * sin(theta + 1.15f)
+                                } else {
+                                    cy + secondaryAmp * sin(theta - 1.35f)
+                                }
+                                val thirdAmp = ampPx * 0.36f * edgeFade
+                                val y3 = cy + thirdAmp * sin(theta + 2.35f)
+                                secondaryWavePath.moveTo(cx, y2)
+                                tertiaryWavePath.moveTo(cx, y3)
+                            }
                             started = true
                         } else {
                             reusablePath.lineTo(cx, y1)
-                            secondaryWavePath.lineTo(cx, y2)
-                            tertiaryWavePath.lineTo(cx, y3)
+                            if (visualizerEnabled) {
+                                val secondaryAmp = ampPx * (0.58f + 0.18f * smoothMid) * edgeFade
+                                val y2 = if (visualizerStyle == "aurora") {
+                                    cy + secondaryAmp * sin(theta + 1.15f)
+                                } else {
+                                    cy + secondaryAmp * sin(theta - 1.35f)
+                                }
+                                val thirdAmp = ampPx * 0.36f * edgeFade
+                                val y3 = cy + thirdAmp * sin(theta + 2.35f)
+                                secondaryWavePath.lineTo(cx, y2)
+                                tertiaryWavePath.lineTo(cx, y3)
+                            }
                         }
                         if (cx >= activeEndX) break
                         x += step
@@ -1442,7 +1487,7 @@ fun WavyProgressSeekBar(
                             } else {
                                 0.50f + 0.42f * sin(wavePhase * 2f + tickIdx * 0.55f)
                             }
-                            val halfTickH = (4.dp.toPx() + 14.dp.toPx() * barEnergy * amplitude) * taper
+                            val halfTickH = (4.dp.toPx() + 13.dp.toPx() * barEnergy * amplitude) * taper
                             val tickColor = if (tickIdx % 3 == 0) secondaryColor else activeColor
                             drawLine(
                                 color = tickColor.copy(alpha = 0.72f),
@@ -1457,31 +1502,30 @@ fun WavyProgressSeekBar(
                     }
 
                     if (visualizerEnabled) {
-                        if (visualizerStyle == "aurora") {
-                            drawPath(
-                                path = tertiaryWavePath,
-                                color = secondaryColor.copy(alpha = 0.36f),
-                                style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                            )
-                        }
-                        val trailColor = if (visualizerStyle == "aurora") secondaryColor else secondaryColor.copy(alpha = 0.85f)
+                        drawPath(
+                            path = tertiaryWavePath,
+                            color = secondaryColor.copy(alpha = if (visualizerStyle == "aurora") 0.34f else 0.24f),
+                            style = Stroke(width = if (visualizerStyle == "aurora") 3.4.dp.toPx() else 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
                         drawPath(
                             path = secondaryWavePath,
-                            color = trailColor.copy(alpha = if (visualizerStyle == "aurora") 0.74f else 0.54f),
-                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            color = secondaryColor.copy(alpha = if (visualizerStyle == "aurora") 0.62f else 0.48f),
+                            style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
                     }
 
-                    drawPath(
-                        path = reusablePath,
-                        color = activeColor.copy(alpha = if (visualizerEnabled) 0.26f else 0.16f),
-                        style = Stroke(width = activeStroke + 8.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                    drawPath(
-                        path = reusablePath,
-                        color = activeColor.copy(alpha = 0.38f),
-                        style = Stroke(width = activeStroke + 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
+                    if (glowEnabled) {
+                        drawPath(
+                            path = reusablePath,
+                            color = activeColor.copy(alpha = outerGlowAlpha),
+                            style = Stroke(width = activeStroke + 6.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                        drawPath(
+                            path = reusablePath,
+                            color = activeColor.copy(alpha = innerGlowAlpha),
+                            style = Stroke(width = activeStroke + 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
                     drawPath(
                         path = reusablePath,
                         color = activeColor,
@@ -1548,11 +1592,11 @@ fun LiveAudioVisualizer(
     meterBars: List<Float> = emptyList()
 ) {
     val activityScaleState = animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.16f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessLow),
+        targetValue = if (isPlaying) 1f else 0.06f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
         label = "visualizerActivity"
     )
-    val vizAnimatedState = if (isPlaying || activityScaleState.value > 0.18f) {
+    val vizAnimatedState = if (isPlaying || activityScaleState.value > 0.09f) {
         val vizInfinite = rememberInfiniteTransition(label = "visualizer")
         vizInfinite.animateFloat(
             initialValue = 0f,
@@ -1583,7 +1627,7 @@ fun LiveAudioVisualizer(
                 val mirrorIdx = ((i * meterBars.size) / barCount).coerceIn(0, meterBars.lastIndex)
                 (meterBars[mirrorIdx] * 0.72f + synthNorm * 0.35f).coerceIn(0.15f, 1f)
             } else synthNorm
-            val barHeight = (maxH * liveNorm * activityScale).coerceAtLeast(4.dp.toPx())
+            val barHeight = (maxH * liveNorm * activityScale).coerceAtLeast(3.dp.toPx())
             val left = i * slotWidth + (slotWidth - barWidth) / 2f
             val top = (maxH - barHeight) / 2f
             val color = if (i % 3 == 0) secondaryColor else barColor
@@ -1608,22 +1652,22 @@ fun VolnaAudioVisualizer(
     animationsLevel: String = "expressive"
 ) {
     val activityScaleState = animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.24f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow),
         label = "volnaVizActivity"
     )
     val smoothBassState = animateFloatAsState(
-        targetValue = if (isPlaying) audioMeter.bassEnergy.coerceIn(0.12f, 1f) else 0.10f,
+        targetValue = if (isPlaying) audioMeter.bassEnergy.coerceIn(0.12f, 1f) else 0f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
         label = "volnaVizBass"
     )
     val smoothMidState = animateFloatAsState(
-        targetValue = if (isPlaying) audioMeter.midEnergy.coerceIn(0.12f, 1f) else 0.12f,
+        targetValue = if (isPlaying) audioMeter.midEnergy.coerceIn(0.12f, 1f) else 0f,
         animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
         label = "volnaVizMid"
     )
     val running by remember(isPlaying, animationsLevel) {
-        derivedStateOf { (isPlaying || activityScaleState.value > 0.28f) && animationsLevel != "minimal" }
+        derivedStateOf { (isPlaying || activityScaleState.value > 0.02f) && animationsLevel != "minimal" }
     }
     val phaseState = if (running) {
         val inf = rememberInfiniteTransition(label = "volnaViz")
@@ -1640,13 +1684,18 @@ fun VolnaAudioVisualizer(
 
     val wavePathA = remember { Path() }
     val wavePathB = remember { Path() }
+    val wavePathC = remember { Path() }
+    val wavePathD = remember { Path() }
+    val wavePaths = remember(wavePathA, wavePathB, wavePathC, wavePathD) {
+        listOf(wavePathA, wavePathB, wavePathC, wavePathD)
+    }
     val waveFill = remember { Path() }
 
     Canvas(modifier = modifier) {
         val activityScale = activityScaleState.value
         val smoothBass = smoothBassState.value
         val smoothMid = smoothMidState.value
-        val phase = phaseState?.value ?: 0.7f
+        val phase = phaseState?.value ?: 0f
         val w = size.width
         val h = size.height
         if (w <= 2f || h <= 2f) return@Canvas
@@ -1666,12 +1715,16 @@ fun VolnaAudioVisualizer(
                     val meterEnergy = if (bars.isNotEmpty() && bars[meterIdx] > 0.08f) bars[meterIdx] else 0.36f
                     val synth = 0.5f + 0.35f * sin(phase * 2f + i * 0.48f) + 0.15f * kotlin.math.cos(phase - i * 0.3f)
                     val combined = (meterEnergy * 0.64f + synth * 0.36f) * (1f - distFromCenter * 0.25f)
-                    val barH = (h * combined.coerceIn(0.16f, 0.96f) * activityScale).coerceAtLeast(5.dp.toPx())
+                    val barH = if (activityScale <= 0.02f) {
+                        4.dp.toPx()
+                    } else {
+                        (h * combined.coerceIn(0.16f, 0.96f) * activityScale).coerceAtLeast(4.dp.toPx())
+                    }
                     val left = i * slotW + (slotW - barW) / 2f
                     val top = (h - barH) / 2f
                     val barColor = if (i % 2 == 0) primaryColor else secondaryColor
                     drawRoundRect(
-                        color = barColor.copy(alpha = 0.18f + 0.62f * activityScale),
+                        color = barColor.copy(alpha = 0.24f + 0.58f * activityScale),
                         topLeft = Offset(left, top),
                         size = Size(barW, barH),
                         cornerRadius = CornerRadius(barW / 2f, barW / 2f)
@@ -1680,22 +1733,32 @@ fun VolnaAudioVisualizer(
             }
 
             "aurora" -> {
-                val bands = 3
-                val step = (w / 28f).coerceAtLeast(6f)
+                if (activityScale <= 0.02f) {
+                    drawLine(
+                        color = primaryColor.copy(alpha = 0.26f),
+                        start = Offset(0f, h * 0.54f),
+                        end = Offset(w, h * 0.54f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    return@Canvas
+                }
+                val bands = 4
+                val step = (w / 44f).coerceAtLeast(3.5f)
                 for (b in 0 until bands) {
-                    val path = if (b % 2 == 0) wavePathA else wavePathB
+                    val path = wavePaths[b]
                     path.reset()
-                    val cy = h * (0.36f + b * 0.14f)
-                    val amp = h * (0.18f + 0.14f * smoothBass) * activityScale
-                    val freq = 1.6f + b * 0.45f
+                    val cy = h * (0.34f + b * 0.11f)
+                    val amp = h * (0.17f + 0.14f * smoothBass) * activityScale
+                    val freq = 1.45f + b * 0.42f
                     val dir = if (b % 2 == 0) 1f else -1f
                     var x = 0f
                     var started = false
                     while (x <= w + step) {
                         val cx = x.coerceAtMost(w)
                         val normX = cx / w
-                        val envelope = sin(normX * PI.toFloat()).coerceAtLeast(0.08f)
-                        val y = cy + amp * envelope * sin(normX * freq * 2f * PI.toFloat() - phase * dir + b * 1.1f)
+                        val envelope = sin(normX * PI.toFloat()).coerceAtLeast(0.06f)
+                        val y = cy + amp * envelope * sin(normX * freq * 2f * PI.toFloat() - phase * dir + b * 1.15f)
                         if (!started) {
                             path.moveTo(cx, y)
                             started = true
@@ -1708,29 +1771,44 @@ fun VolnaAudioVisualizer(
                     val strokeColor = when (b) {
                         0 -> primaryColor
                         1 -> secondaryColor
-                        else -> primaryColor.copy(alpha = 0.65f)
+                        2 -> primaryColor.copy(alpha = 0.72f)
+                        else -> secondaryColor.copy(alpha = 0.58f)
                     }
                     drawPath(
                         path = path,
-                        color = strokeColor.copy(alpha = 0.20f * activityScale),
-                        style = Stroke(width = (10f - b * 2f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        color = strokeColor.copy(alpha = 0.18f * activityScale),
+                        style = Stroke(width = (10f - b * 1.8f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                     drawPath(
                         path = path,
-                        color = strokeColor.copy(alpha = 0.72f),
-                        style = Stroke(width = (2.4f - b * 0.3f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        color = strokeColor.copy(alpha = 0.74f),
+                        style = Stroke(width = (2.4f - b * 0.28f).dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                     )
                 }
             }
 
             else -> {
-                // Default "wave": dual overlapping ocean waves echoing LiveAnimatedWaveBadge
-                val step = (w / 32f).coerceAtLeast(5f)
+                if (activityScale <= 0.02f) {
+                    drawLine(
+                        color = primaryColor.copy(alpha = 0.28f),
+                        start = Offset(0f, h * 0.56f),
+                        end = Offset(w, h * 0.56f),
+                        strokeWidth = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    return@Canvas
+                }
+                // Default "wave": 4 rich overlapping silky ocean waves echoing LiveAnimatedWaveBadge
+                val step = (w / 52f).coerceAtLeast(3.0f)
                 val cy = h * 0.56f
-                val amp1 = h * (0.24f + 0.18f * smoothBass) * activityScale
-                val amp2 = h * (0.18f + 0.14f * smoothMid) * activityScale
+                val amp1 = h * (0.23f + 0.16f * smoothBass) * activityScale
+                val amp2 = h * (0.17f + 0.12f * smoothMid) * activityScale
+                val amp3 = h * (0.12f + 0.09f * smoothBass) * activityScale
+                val amp4 = h * (0.08f + 0.07f * smoothMid) * activityScale
                 wavePathA.reset()
                 wavePathB.reset()
+                wavePathC.reset()
+                wavePathD.reset()
                 waveFill.reset()
 
                 var x = 0f
@@ -1738,18 +1816,25 @@ fun VolnaAudioVisualizer(
                 while (x <= w + step) {
                     val cx = x.coerceAtMost(w)
                     val normX = cx / w
-                    val env = sin(normX * PI.toFloat()).coerceAtLeast(0.10f)
-                    val y1 = cy + amp1 * env * sin(normX * 2.4f * PI.toFloat() - phase)
-                    val y2 = cy + amp2 * env * sin(normX * 1.9f * PI.toFloat() - phase * 2f + 1.3f)
+                    val env = sin(normX * PI.toFloat()).coerceAtLeast(0.08f)
+                    val twoPi = 2f * PI.toFloat()
+                    val y1 = cy + amp1 * env * sin(normX * 2.0f * twoPi - phase)
+                    val y2 = cy + amp2 * env * sin(normX * 2.0f * twoPi - phase + 1.25f)
+                    val y3 = cy + amp3 * env * sin(normX * 2.0f * twoPi + phase + 0.7f)
+                    val y4 = cy + amp4 * env * sin(normX * 1.0f * twoPi - phase + 2.1f)
                     if (!started) {
                         wavePathA.moveTo(cx, y1)
                         wavePathB.moveTo(cx, y2)
+                        wavePathC.moveTo(cx, y3)
+                        wavePathD.moveTo(cx, y4)
                         waveFill.moveTo(cx, h)
                         waveFill.lineTo(cx, y1)
                         started = true
                     } else {
                         wavePathA.lineTo(cx, y1)
                         wavePathB.lineTo(cx, y2)
+                        wavePathC.lineTo(cx, y3)
+                        wavePathD.lineTo(cx, y4)
                         waveFill.lineTo(cx, y1)
                     }
                     if (cx >= w) break
@@ -1762,15 +1847,25 @@ fun VolnaAudioVisualizer(
                     path = waveFill,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            primaryColor.copy(alpha = 0.18f * activityScale),
+                            primaryColor.copy(alpha = 0.20f * activityScale),
                             Color.Transparent
                         )
                     )
                 )
                 drawPath(
+                    path = wavePathD,
+                    color = secondaryColor.copy(alpha = 0.28f),
+                    style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                drawPath(
+                    path = wavePathC,
+                    color = primaryColor.copy(alpha = 0.42f),
+                    style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+                drawPath(
                     path = wavePathB,
-                    color = secondaryColor.copy(alpha = 0.60f),
-                    style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    color = secondaryColor.copy(alpha = 0.64f),
+                    style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
                 drawPath(
                     path = wavePathA,
@@ -1779,7 +1874,7 @@ fun VolnaAudioVisualizer(
                 )
                 drawPath(
                     path = wavePathA,
-                    color = primaryColor.copy(alpha = 0.90f),
+                    color = primaryColor.copy(alpha = 0.92f),
                     style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
@@ -2372,20 +2467,34 @@ fun TrackListRow(
                     }
                 } else if (onAddToPlaylistClick != null || onAddToQueueNextClick != null || onTrackInfoClick != null || onExtraMenuAction != null) {
                     Box {
+                        val moreInt = remember { MutableInteractionSource() }
+                        val moreRot by animateFloatAsState(
+                            targetValue = if (menuExpanded) 90f else 0f,
+                            animationSpec = VolnaMotion.IconTiltSpring,
+                            label = "trackMoreVertRot"
+                        )
                         IconButton(
                             onClick = { menuExpanded = true },
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                            interactionSource = moreInt,
+                            modifier = Modifier
+                                .expressivePressBounce(moreInt, pressedScale = 1.12f)
+                                .minimumInteractiveComponentSize()
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.MoreVert,
                                 contentDescription = strings.trackActionsCd,
                                 tint = subColor,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer { rotationZ = moreRot }
                             )
                         }
                         DropdownMenu(
                             expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false }
+                            onDismissRequest = { menuExpanded = false },
+                            shape = RoundedCornerShape(20.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.widthIn(min = 216.dp, max = 300.dp)
                         ) {
                             if (onAddToQueueNextClick != null) {
                                 DropdownMenuItem(
@@ -2534,31 +2643,25 @@ fun LiveAnimatedWaveBadge(
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     badgeSize: Dp = 26.dp
 ) {
-    val wavePhaseState = if (isAnimated) {
-        val infinite = rememberInfiniteTransition(label = "homeLiveWave")
-        infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = (2f * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(2200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "homeWavePhase"
-        )
-    } else null
-
-    val morphProgressState = if (isAnimated) {
-        val infinite = rememberInfiniteTransition(label = "homeWaveMorph")
-        infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(3600, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "homeBadgeMorph"
-        )
-    } else null
+    val badgeInfinite = if (isAnimated) rememberInfiniteTransition(label = "homeLiveWave") else null
+    val wavePhaseState = badgeInfinite?.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "homeWavePhase"
+    )
+    val morphProgressState = badgeInfinite?.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "homeBadgeMorph"
+    )
 
     val morph = remember {
         Morph(ExpressivePolygons.Flower7, ExpressivePolygons.SoftWave8)
@@ -2704,66 +2807,74 @@ fun AnimatedMorphingShapeRibbon(
         )
     }
 
+    val ribbonInteraction = remember { MutableInteractionSource() }
+    val ribbonPressed by ribbonInteraction.collectIsPressedAsState()
+    val pressScaleState = animateFloatAsState(
+        targetValue = if (interactive && ribbonPressed) 1.10f else 1f,
+        animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMediumLow),
+        label = "ribbonGroupScale"
+    )
+    val density = LocalDensity.current
+    val ribbonStroke = remember(density) {
+        with(density) {
+            Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        }
+    }
+
     Row(
         horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
+            .then(
+                if (interactive) {
+                    Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable(
+                            interactionSource = ribbonInteraction,
+                            indication = null,
+                            onClick = { tapBoost += 1 }
+                        )
+                } else Modifier
+            )
     ) {
         morphPairs.forEachIndexed { idx, morph ->
-            val interactionSource = remember { MutableInteractionSource() }
-            val isPressed by interactionSource.collectIsPressedAsState()
-            val pressScaleState = animateFloatAsState(
-                targetValue = if (isPressed) 1.24f else 1f,
-                animationSpec = spring(dampingRatio = 0.36f, stiffness = Spring.StiffnessMediumLow),
-                label = "ribbonItemScale"
-            )
             val fillColor = colors[idx]
             val strokeAndDotColor = iconColors[idx]
+            val strokeTint = remember(strokeAndDotColor) { strokeAndDotColor.copy(alpha = 0.28f) }
             val itemBuffer = itemBuffers[idx]
 
             Canvas(
                 modifier = Modifier
-                    .then(
-                        if (interactive) {
-                            Modifier
-                                .minimumInteractiveComponentSize()
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = null,
-                                    onClick = { tapBoost += 1 }
-                                )
-                        } else Modifier
-                    )
                     .size(itemSize)
                     .graphicsLayer {
                         val morphPhase = morphPhaseState?.value ?: 0.5f
+                        val continuousSpin = continuousSpinState?.value ?: 0f
+                        val tapSpinExtra = tapSpinExtraState.value
+                        val rot = if (isAnimated) {
+                            val baseRot = if (idx % 2 == 0) continuousSpin else -continuousSpin
+                            baseRot + tapSpinExtra + idx * 28f + 14f * sin(morphPhase + idx * 0.7f)
+                        } else {
+                            idx * 24f + tapSpinExtra
+                        }
                         val scalePulse = (if (isAnimated) 0.93f + 0.09f * sin(2f * morphPhase + idx * 0.8f) else 1f) * pressScaleState.value
                         scaleX = scalePulse
                         scaleY = scalePulse
+                        rotationZ = rot
                     }
             ) {
                 val morphPhase = morphPhaseState?.value ?: 0.5f
-                val continuousSpin = continuousSpinState?.value ?: 0f
-                val tapSpinExtra = tapSpinExtraState.value
                 val p = ((sin(morphPhase + idx * 0.85f + tapBoost * 0.9f) + 1f) * 0.5f).coerceIn(0f, 1f)
-                val rot = if (isAnimated) {
-                    val baseRot = if (idx % 2 == 0) continuousSpin else -continuousSpin
-                    baseRot + tapSpinExtra + idx * 28f + 14f * sin(morphPhase + idx * 0.7f)
-                } else {
-                    idx * 24f + tapSpinExtra
-                }
                 val polyPath = itemBuffer.build(
                     morph = morph,
                     progress = p,
                     width = size.width,
-                    height = size.height,
-                    rotationDegrees = rot
+                    height = size.height
                 )
                 drawPath(path = polyPath, color = fillColor)
                 drawPath(
                     path = polyPath,
-                    color = strokeAndDotColor.copy(alpha = 0.28f),
-                    style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    color = strokeTint,
+                    style = ribbonStroke
                 )
                 drawCircle(
                     color = strokeAndDotColor,

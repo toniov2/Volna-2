@@ -93,6 +93,7 @@ import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.MorphPathBuffer
 import com.example.ui.theme.VolnaMotion
+import com.example.ui.theme.volnaStaggeredReveal
 import kotlinx.coroutines.delay
 
 @Composable
@@ -125,12 +126,15 @@ fun AccountProfileScreen(
     onSaveClientIdAndConnect: (String) -> Unit = {},
     onSaveProfileName: (String) -> Unit = {},
     onPickProfileAvatar: () -> Unit = {},
-    onClearProfileAvatar: () -> Unit = {}
+    onClearProfileAvatar: () -> Unit = {},
+    animationsLevel: String = "expressive",
+    staggeredAnimations: Boolean = true
 ) {
     val strings = rememberAppStrings()
     val bottomInsetPadding = LocalSubScreenBottomPadding.current
     var showClientIdDialog by remember { mutableStateOf(false) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
+    val isMinimalAnim = animationsLevel == "minimal"
     BackHandler { onBack() }
 
     val effectiveDisplayName = customDisplayName.ifBlank { authState.userDisplayName ?: strings.localAccountName }
@@ -167,7 +171,7 @@ fun AccountProfileScreen(
             .testTag("profile_fullscreen_screen")
     ) {
     ExpressiveLivingBackdropShapes(
-        isAnimated = true,
+        isAnimated = !isMinimalAnim,
         modifier = Modifier.fillMaxSize()
     )
     Column(
@@ -226,13 +230,12 @@ fun AccountProfileScreen(
                     animationSpec = VolnaMotion.MorphShapeSpring,
                     label = "profileHeroAvatarMorph"
                 )
-                val avatarHaloBrush = Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    )
-                )
-                val avatarHaloStroke = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                val cs = MaterialTheme.colorScheme
+                val avatarHaloBrush = remember(cs.primaryContainer, cs.tertiaryContainer) {
+                    Brush.linearGradient(listOf(cs.primaryContainer, cs.tertiaryContainer))
+                }
+                val avatarHaloStroke = remember(cs.primary) { cs.primary.copy(alpha = 0.55f) }
+                val localContext = LocalContext.current
 
                 PixelGroupCard(
                     shape = pixelGroupShape(0, 2)
@@ -264,11 +267,13 @@ fun AccountProfileScreen(
                                 )
                         ) {
                             if (!effectiveAvatar.isNullOrBlank()) {
-                                val avatarRequest = ImageRequest.Builder(LocalContext.current)
-                                    .data(effectiveAvatar)
-                                    .memoryCachePolicy(CachePolicy.ENABLED)
-                                    .diskCachePolicy(CachePolicy.ENABLED)
-                                    .build()
+                                val avatarRequest = remember(localContext, effectiveAvatar) {
+                                    ImageRequest.Builder(localContext)
+                                        .data(effectiveAvatar)
+                                        .memoryCachePolicy(CachePolicy.ENABLED)
+                                        .diskCachePolicy(CachePolicy.ENABLED)
+                                        .build()
+                                }
                                 AsyncImage(
                                     model = avatarRequest,
                                     contentDescription = strings.accountMenuTitle,
@@ -351,7 +356,7 @@ fun AccountProfileScreen(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     AnimatedMorphingShapeRibbon(
-                        isAnimated = true,
+                        isAnimated = !isMinimalAnim,
                         itemSize = 22.dp,
                         interactive = true
                     )
@@ -748,7 +753,19 @@ fun AccountProfileScreen(
 
 @Composable
 private fun AccountStatItem(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .expressivePressBounce(interaction, pressedScale = 1.07f)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {}
+            )
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,

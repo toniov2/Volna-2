@@ -56,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Animation
@@ -83,6 +84,7 @@ import androidx.compose.material.icons.filled.FolderOff
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FormatAlignCenter
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Headphones
@@ -123,9 +125,17 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.SwipeDown
+import androidx.compose.material.icons.filled.FontDownload
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -175,6 +185,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.graphics.shapes.RoundedPolygon
 import com.example.BuildConfig
@@ -195,9 +206,22 @@ import com.example.ui.components.WavyProgressSeekBar
 import com.example.ui.components.expressivePressBounce
 import com.example.ui.i18n.AppStrings
 import com.example.ui.i18n.rememberAppStrings
+import com.example.ui.theme.BadgeAmberBg
+import com.example.ui.theme.BadgeAmberFg
+import com.example.ui.theme.BadgeBlueBg
+import com.example.ui.theme.BadgeBlueFg
+import com.example.ui.theme.BadgePlumBg
+import com.example.ui.theme.BadgePlumFg
+import com.example.ui.theme.BadgeRoseBg
+import com.example.ui.theme.BadgeRoseFg
+import com.example.ui.theme.BadgeSlateBg
+import com.example.ui.theme.BadgeSlateFg
+import com.example.ui.theme.BadgeTealBg
+import com.example.ui.theme.BadgeTealFg
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
 import com.example.ui.theme.VolnaMotion
+import com.example.ui.theme.volnaStaggeredReveal
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -218,7 +242,11 @@ data class MusicSettingsActions(
     val onSelectCoverCacheLimitMb: (Int) -> Unit,
     val onToggleAutoScanLrc: (Boolean) -> Unit,
     val onToggleHideBundledDemoTracks: (Boolean) -> Unit,
-    val onPurgeBundledDemoTracks: () -> Unit
+    val onPurgeBundledDemoTracks: () -> Unit,
+    val onTogglePodcasts: (Boolean) -> Unit = {},
+    val onToggleHomeSection: (String) -> Unit = {},
+    val onClearExcludedTracks: () -> Unit = {},
+    val onImportPlaylistFile: () -> Unit = {}
 )
 
 @Immutable
@@ -256,7 +284,21 @@ data class AppearanceSettingsActions(
     val onTogglePlaylistCoverZoomOnPause: (Boolean) -> Unit = {},
     val onTogglePlayerVisualizer: (Boolean) -> Unit = {},
     val onSelectPlayerVisualizerStyle: (String) -> Unit = {},
-    val onToggleMotionBlur: (Boolean) -> Unit = {}
+    val onToggleMotionBlur: (Boolean) -> Unit = {},
+    val onToggleFullBleedArtwork: (Boolean) -> Unit = {},
+    val onToggleShowBetaBadgeOnHome: (Boolean) -> Unit = {},
+    val onToggleWavySeekbar: (Boolean) -> Unit = {},
+    val onToggleSeekbarGlow: (Boolean) -> Unit = {},
+    val onToggleCoverFlow: (Boolean) -> Unit = {},
+    val onToggleMiniWaveBadge: (Boolean) -> Unit = {},
+    val onToggleLiveNowPlayingBadge: (Boolean) -> Unit = {},
+    val onToggleStaggeredListAnimations: (Boolean) -> Unit = {},
+    val onToggleAmoledMode: (Boolean) -> Unit = {},
+    val onToggleUseCustomFont: (Boolean) -> Unit = {},
+    val onToggleLiquidGlass: (Boolean) -> Unit = {},
+    val onToggleHideNavTabs: (Boolean) -> Unit = {},
+    val onSaveCustomAccentHex: (String) -> Unit = {},
+    val onToggleClassicTrackMenu: (Boolean) -> Unit = {}
 )
 
 @Immutable
@@ -273,7 +315,12 @@ data class PlaybackSettingsActions(
     val onToggleOfflineOnly: (Boolean) -> Unit,
     val onToggleSkipSilence: (Boolean) -> Unit,
     val onToggleNormalizeVolume: (Boolean) -> Unit,
-    val onToggleResumeOnHeadphonesReconnect: (Boolean) -> Unit
+    val onToggleResumeOnHeadphonesReconnect: (Boolean) -> Unit,
+    val onToggleAutoPlaySimilar: (Boolean) -> Unit = {},
+    val onToggleDownloadSyncedLyrics: (Boolean) -> Unit = {},
+    val onToggleAutoDownloadLiked: (Boolean) -> Unit = {},
+    val onToggleMasterClarity: (Boolean) -> Unit = {},
+    val onToggleStopOnSwipeAway: (Boolean) -> Unit = {}
 )
 
 @Immutable
@@ -374,8 +421,8 @@ fun SettingsScreen(
                 subtitle = strings.settingsCatMusicSub,
                 icon = Icons.Filled.LibraryMusic,
                 polygon = ExpressivePolygons.Cookie8,
-                badgeColor = Color(0xFF3B82F6),
-                iconTint = Color.White,
+                badgeColor = BadgeBlueBg,
+                iconTint = BadgeBlueFg,
                 testTag = "settings_cat_music"
             ),
             SettingsCategoryMeta(
@@ -384,8 +431,8 @@ fun SettingsScreen(
                 subtitle = strings.settingsCatPlaybackSub,
                 icon = Icons.Filled.MusicNote,
                 polygon = ExpressivePolygons.Clover4,
-                badgeColor = Color(0xFFEC4899),
-                iconTint = Color.White,
+                badgeColor = BadgeRoseBg,
+                iconTint = BadgeRoseFg,
                 testTag = "settings_cat_playback"
             ),
             SettingsCategoryMeta(
@@ -394,8 +441,8 @@ fun SettingsScreen(
                 subtitle = strings.settingsCatAppearanceSub,
                 icon = Icons.Filled.Palette,
                 polygon = ExpressivePolygons.SoftBurst10,
-                badgeColor = Color(0xFF8B5CF6),
-                iconTint = Color.White,
+                badgeColor = BadgePlumBg,
+                iconTint = BadgePlumFg,
                 testTag = "settings_cat_appearance"
             ),
             SettingsCategoryMeta(
@@ -404,8 +451,8 @@ fun SettingsScreen(
                 subtitle = strings.settingsCatBehaviorSub,
                 icon = Icons.Filled.TouchApp,
                 polygon = ExpressivePolygons.RoundedHexagon,
-                badgeColor = Color(0xFF14B8A6),
-                iconTint = Color.White,
+                badgeColor = BadgeTealBg,
+                iconTint = BadgeTealFg,
                 testTag = "settings_cat_behavior"
             ),
             SettingsCategoryMeta(
@@ -414,8 +461,8 @@ fun SettingsScreen(
                 subtitle = strings.settingsCatEqSub,
                 icon = Icons.Filled.GraphicEq,
                 polygon = ExpressivePolygons.Squircle,
-                badgeColor = Color(0xFFF97316),
-                iconTint = Color.White,
+                badgeColor = BadgeAmberBg,
+                iconTint = BadgeAmberFg,
                 testTag = "settings_cat_eq"
             ),
             SettingsCategoryMeta(
@@ -424,8 +471,8 @@ fun SettingsScreen(
                 subtitle = strings.settingsCatCapabilitiesSub,
                 icon = Icons.Filled.Memory,
                 polygon = ExpressivePolygons.GemDiamond,
-                badgeColor = Color(0xFF6366F1),
-                iconTint = Color.White,
+                badgeColor = BadgeSlateBg,
+                iconTint = BadgeSlateFg,
                 testTag = "settings_cat_capabilities"
             ),
             SettingsCategoryMeta(
@@ -434,8 +481,8 @@ fun SettingsScreen(
                 subtitle = "${strings.settingsCatStorageSub} • $storageMb",
                 icon = Icons.Filled.Storage,
                 polygon = ExpressivePolygons.SoftCircle,
-                badgeColor = Color(0xFF06B6D4),
-                iconTint = Color.White,
+                badgeColor = BadgeTealBg,
+                iconTint = BadgeTealFg,
                 testTag = "settings_cat_storage"
             ),
             SettingsCategoryMeta(
@@ -448,8 +495,8 @@ fun SettingsScreen(
                 },
                 icon = Icons.Filled.Person,
                 polygon = ExpressivePolygons.Cookie8,
-                badgeColor = Color(0xFF10B981),
-                iconTint = Color.White,
+                badgeColor = BadgeBlueBg,
+                iconTint = BadgeBlueFg,
                 testTag = "settings_cat_accounts"
             ),
             SettingsCategoryMeta(
@@ -458,8 +505,8 @@ fun SettingsScreen(
                 subtitle = strings.settingsCatAboutSub,
                 icon = Icons.Filled.Info,
                 polygon = ExpressivePolygons.Squircle,
-                badgeColor = Color(0xFF64748B),
-                iconTint = Color.White,
+                badgeColor = BadgeSlateBg,
+                iconTint = BadgeSlateFg,
                 testTag = "settings_cat_about"
             )
         )
@@ -467,7 +514,18 @@ fun SettingsScreen(
 
     var selectedCategoryId by rememberSaveable { mutableStateOf(SettingsCategory.MUSIC.id) }
     var compactOpenedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
-    val isMinimalAnim = settings.animationsLevel == "minimal"
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val filteredCategories = remember(categories, searchQuery) {
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) categories else categories.filter { meta ->
+            val keywords = settingsCategoryKeywords(meta.category)
+            meta.title.lowercase().contains(q) ||
+                meta.subtitle.lowercase().contains(q) ||
+                keywords.contains(q)
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -501,37 +559,96 @@ fun SettingsScreen(
                     restPolygon = ExpressivePolygons.SoftCircle,
                     activePolygon = ExpressivePolygons.Squircle,
                     onClick = {
-                        if (!isTwoPane && compactOpenedCategoryId != null) {
-                            compactOpenedCategoryId = null
-                        } else {
-                            onBack()
+                        when {
+                            searchOpen -> {
+                                searchQuery = ""
+                                searchOpen = false
+                            }
+                            !isTwoPane && compactOpenedCategoryId != null -> compactOpenedCategoryId = null
+                            else -> onBack()
                         }
                     },
-                    size = 46.dp,
+                    size = 48.dp,
                     modifier = Modifier.testTag("settings_back_button")
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                AnimatedContent(
-                    targetState = activeCompactMeta?.title ?: strings.settingsTitle,
-                    transitionSpec = {
-                        (slideInHorizontally(tween(130, easing = VolnaMotion.FastDecelEase)) { it / 6 } + fadeIn(tween(115))) togetherWith
-                            (slideOutHorizontally(tween(100, easing = VolnaMotion.FastDecelEase)) { -it / 6 } + fadeOut(tween(90)))
-                    },
-                    label = "settingsHeaderTitle"
-                ) { headerTitle ->
-                    Text(
-                        text = headerTitle,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Box(modifier = Modifier.weight(1f)) {
+                    AnimatedContent(
+                        targetState = activeCompactMeta?.title ?: strings.settingsTitle,
+                        transitionSpec = {
+                            VolnaMotion.unifiedContentTransform(
+                                forward = activeCompactMeta != null,
+                                transitionStyle = settings.navTransitionStyle,
+                                animationsLevel = settings.animationsLevel
+                            )
+                        },
+                        label = "settingsHeaderTitle"
+                    ) { headerTitle ->
+                        Text(
+                            text = headerTitle,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (activeCompactMeta == null) {
+                    IconButton(
+                        onClick = {
+                            hapticTick()
+                            if (searchOpen) {
+                                searchQuery = ""
+                                searchOpen = false
+                            } else {
+                                searchOpen = true
+                            }
+                        },
+                        modifier = Modifier.testTag("settings_search_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (searchOpen) Icons.Filled.Close else Icons.Filled.Search,
+                            contentDescription = strings.navSearch,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
+            AnimatedVisibility(visible = searchOpen && activeCompactMeta == null) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            if (strings.isEnglish) "Search settings (AMOLED, font, radio, hex…)"
+                            else "Поиск настроек (AMOLED, шрифт, радио, hex…)"
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Search, contentDescription = null)
+                    },
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = strings.closeBtn)
+                            }
+                        }
+                    } else null,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                        .testTag("settings_search_input")
+                )
+            }
+
             if (isTwoPane) {
-                val activeCat = categories.find { it.category.id == selectedCategoryId } ?: categories.first()
+                val activeCat = filteredCategories.find { it.category.id == selectedCategoryId }
+                    ?: filteredCategories.firstOrNull()
+                    ?: categories.first()
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier
@@ -545,12 +662,12 @@ fun SettingsScreen(
                             .width(300.dp)
                             .fillMaxHeight()
                     ) {
-                        itemsIndexed(categories, key = { _, it -> it.category.id }) { idx, meta ->
+                        itemsIndexed(filteredCategories, key = { _, it -> it.category.id }) { idx, meta ->
                             SettingsCategoryListRow(
                                 meta = meta,
                                 selected = meta.category.id == activeCat.category.id,
                                 showChevron = false,
-                                shape = pixelGroupShape(idx, categories.size),
+                                shape = pixelGroupShape(idx, filteredCategories.size),
                                 onClick = {
                                     hapticTick()
                                     selectedCategoryId = meta.category.id
@@ -570,9 +687,10 @@ fun SettingsScreen(
                         AnimatedContent(
                             targetState = activeCat.category,
                             transitionSpec = {
-                                VolnaMotion.subContentTransform(
-                                    forward = true,
-                                    minimal = isMinimalAnim
+                                VolnaMotion.unifiedContentTransform(
+                                    forward = targetState.ordinal >= initialState.ordinal,
+                                    transitionStyle = settings.navTransitionStyle,
+                                    animationsLevel = settings.animationsLevel
                                 )
                             },
                             label = "settingsMasterDetailPane"
@@ -599,9 +717,10 @@ fun SettingsScreen(
                 AnimatedContent(
                     targetState = compactOpenedCategoryId,
                     transitionSpec = {
-                        VolnaMotion.subContentTransform(
+                        VolnaMotion.unifiedContentTransform(
                             forward = targetState != null,
-                            minimal = isMinimalAnim
+                            transitionStyle = settings.navTransitionStyle,
+                            animationsLevel = settings.animationsLevel
                         )
                     },
                     label = "compactSettingsNav",
@@ -618,17 +737,77 @@ fun SettingsScreen(
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            itemsIndexed(categories, key = { _, it -> it.category.id }) { idx, meta ->
-                                SettingsCategoryListRow(
-                                    meta = meta,
-                                    selected = false,
-                                    showChevron = true,
-                                    shape = pixelGroupShape(idx, categories.size),
-                                    onClick = {
-                                        hapticTick()
-                                        compactOpenedCategoryId = meta.category.id
-                                    }
+                            if (filteredCategories.isEmpty()) {
+                                item(key = "settings_search_empty") {
+                                    Text(
+                                        text = if (strings.isEnglish) "No matching settings found"
+                                        else "Подходящих разделов не найдено",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 24.dp)
+                                    )
+                                }
+                            } else if (searchQuery.isNotBlank()) {
+                                itemsIndexed(filteredCategories, key = { _, it -> it.category.id }) { idx, meta ->
+                                    SettingsCategoryListRow(
+                                        meta = meta,
+                                        selected = false,
+                                        showChevron = true,
+                                        shape = pixelGroupShape(idx, filteredCategories.size),
+                                        onClick = {
+                                            hapticTick()
+                                            compactOpenedCategoryId = meta.category.id
+                                        }
+                                    )
+                                }
+                            } else {
+                                val groups = listOf(
+                                    (if (strings.isEnglish) "MEDIA & SOUND" else "ЗВУК И МЕДИАТЕКА") to listOf(
+                                        SettingsCategory.MUSIC,
+                                        SettingsCategory.PLAYBACK,
+                                        SettingsCategory.EQUALIZER
+                                    ),
+                                    (if (strings.isEnglish) "LOOK & FEEL" else "ВНЕШНИЙ ВИД И ПОВЕДЕНИЕ") to listOf(
+                                        SettingsCategory.APPEARANCE,
+                                        SettingsCategory.BEHAVIOR
+                                    ),
+                                    (if (strings.isEnglish) "SYSTEM & ACCOUNT" else "СИСТЕМА И АККАУНТ") to listOf(
+                                        SettingsCategory.CAPABILITIES,
+                                        SettingsCategory.STORAGE,
+                                        SettingsCategory.ACCOUNTS,
+                                        SettingsCategory.ABOUT
+                                    )
                                 )
+                                groups.forEachIndexed { gIdx, (header, catIds) ->
+                                    val groupMetas = catIds.mapNotNull { id -> categories.find { it.category == id } }
+                                    item(key = "settings_group_hdr_$gIdx") {
+                                        Text(
+                                            text = header,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                letterSpacing = 1.1.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(
+                                                start = 12.dp,
+                                                top = if (gIdx == 0) 6.dp else 18.dp,
+                                                bottom = 6.dp
+                                            )
+                                        )
+                                    }
+                                    itemsIndexed(groupMetas, key = { _, it -> it.category.id }) { idx, meta ->
+                                        SettingsCategoryListRow(
+                                            meta = meta,
+                                            selected = false,
+                                            showChevron = true,
+                                            shape = pixelGroupShape(idx, groupMetas.size),
+                                            onClick = {
+                                                hapticTick()
+                                                compactOpenedCategoryId = meta.category.id
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -687,29 +866,46 @@ private fun SettingsCategoryListRow(
         animationSpec = VolnaMotion.ButtonCornerSpring,
         label = "settingsCatChevron_${meta.category.id}"
     )
+    val restCornerDp = when {
+        selected -> 24.dp
+        else -> 20.dp
+    }
     val morphCornerDp by animateDpAsState(
         targetValue = when {
             isPressed -> 10.dp
             selected -> 24.dp
-            else -> 0.dp
+            else -> 20.dp
         },
         animationSpec = VolnaMotion.ButtonCornerSpring,
         label = "settingsCatCorner_${meta.category.id}"
     )
-    val effectiveShape = if (isPressed || selected) RoundedCornerShape(morphCornerDp.coerceAtLeast(10.dp)) else shape
+    val effectiveShape = if (isPressed || selected || morphCornerDp < restCornerDp - 0.4.dp) {
+        RoundedCornerShape(morphCornerDp.coerceAtLeast(10.dp))
+    } else {
+        shape
+    }
     Surface(
         onClick = onClick,
         interactionSource = interactionSource,
         shape = effectiveShape,
         color = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
+            MaterialTheme.colorScheme.primaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        border = BorderStroke(
+            0.7.dp,
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+        ),
         modifier = modifier
             .fillMaxWidth()
-            .expressivePressBounce(interactionSource, pressedScale = 1.02f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.015f)
             .minimumInteractiveComponentSize()
             .testTag(meta.testTag)
     ) {
@@ -759,15 +955,24 @@ private fun SettingsCategoryListRow(
                 )
             }
             if (showChevron) {
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.graphicsLayer {
-                        translationX = chevronOffset.toPx()
-                    }
-                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .graphicsLayer {
+                            translationX = chevronOffset.toPx()
+                        }
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
@@ -889,7 +1094,10 @@ private fun SettingsDetailPane(
                 actions = actions.system,
                 strings = strings
             )
-            SettingsCategory.ABOUT -> aboutSettingsItems(strings = strings)
+            SettingsCategory.ABOUT -> aboutSettingsItems(
+                strings = strings,
+                isAnimated = settings.animationsLevel != "minimal"
+            )
         }
     }
 
@@ -1197,6 +1405,109 @@ private fun LazyListScope.musicSettingsItems(
             }
         }
     }
+
+    item(key = "sec_lastwave_library") {
+        PixelSectionHeader(
+            if (strings.isEnglish) "Home, content & playlist import" else "Главная, разделы и импорт"
+        )
+    }
+    item(key = "podcasts_enabled") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Podcasts,
+            title = if (strings.isEnglish) "Podcasts & spoken audio" else "Подкасты и аудиошоу",
+            subtitle = if (strings.isEnglish) "Include podcast channels and long-form episodes"
+            else "Показывать подборки подкастов и длинных выпусков",
+            checked = settings.podcastsEnabled,
+            onCheckedChange = actions.onTogglePodcasts,
+            shape = pixelGroupShape(0, 4),
+            testTag = "settings_podcasts_switch"
+        )
+    }
+    item(key = "home_sections_visibility") {
+        HomeSectionsVisibilityCard(
+            visibleSections = settings.visibleHomeSections,
+            onToggleSection = actions.onToggleHomeSection,
+            isEnglish = strings.isEnglish,
+            shape = pixelGroupShape(1, 4)
+        )
+    }
+    item(key = "excluded_tracks_manager") {
+        PixelGroupCard(shape = pixelGroupShape(2, 4)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Block,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (strings.isEnglish) "Excluded tracks" else "Исключённые треки",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (settings.excludedTrackIds.isEmpty()) {
+                            if (strings.isEnglish) "No hidden tracks" else "Скрытых треков нет"
+                        } else {
+                            if (strings.isEnglish) "${settings.excludedTrackIds.size} hidden from mixes & library"
+                            else "Скрыто из миксов и медиатеки: ${settings.excludedTrackIds.size}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (settings.excludedTrackIds.isNotEmpty()) {
+                    FilledTonalButton(
+                        onClick = actions.onClearExcludedTracks,
+                        modifier = Modifier.testTag("settings_clear_excluded_button")
+                    ) {
+                        Text(if (strings.isEnglish) "Restore" else "Вернуть")
+                    }
+                }
+            }
+        }
+    }
+    item(key = "import_playlist_file") {
+        PixelGroupCard(shape = pixelGroupShape(3, 4)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Upload,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (strings.isEnglish) "Import playlist file" else "Импорт плейлиста из файла",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (strings.isEnglish) "Supports CSV, TSV, M3U, M3U8 and TXT"
+                        else "Поддержка CSV, TSV, M3U, M3U8 и TXT",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                FilledTonalButton(
+                    onClick = actions.onImportPlaylistFile,
+                    modifier = Modifier.testTag("settings_import_playlist_file_button")
+                ) {
+                    Text(if (strings.isEnglish) "Import" else "Выбрать")
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1291,11 +1602,16 @@ private fun LazyListScope.appearanceSettingsItems(
     val animOptions = listOf("expressive" to strings.settingsAnimExpressive, "standard" to strings.settingsAnimStandard, "minimal" to strings.settingsAnimMinimal)
     val navTransitionOptions = listOf("slide" to strings.navTransitionSlide, "scale" to strings.navTransitionScale, "fade" to strings.navTransitionFade)
     val paletteOptions = listOf(
-        "dynamic" to strings.paletteDynamic,
+        "slate" to if (strings.isEnglish) "Slate" else "Сланец",
+        "teal" to if (strings.isEnglish) "Teal" else "Бирюза",
         "ocean" to strings.paletteOcean,
         "emerald" to strings.paletteEmerald,
         "sunset" to strings.paletteSunset,
-        "violet" to strings.paletteViolet
+        "violet" to strings.paletteViolet,
+        "graphite" to if (strings.isEnglish) "Graphite" else "Графит",
+        "indigo" to if (strings.isEnglish) "Indigo" else "Индиго",
+        "custom" to if (strings.isEnglish) "Hex" else "Свой",
+        "dynamic" to strings.paletteDynamic
     )
     val widgetBgOptions = listOf(
         "match_app" to strings.widgetMatchApp,
@@ -1332,7 +1648,19 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.darkThemePref,
             options = themeOptions,
             onSelect = actions.onSelectTheme,
-            shape = pixelGroupShape(0, 4)
+            shape = pixelGroupShape(0, 9)
+        )
+    }
+    item(key = "amoled_mode") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Contrast,
+            title = if (strings.isEnglish) "Pure black (AMOLED)" else "Чистый чёрный (AMOLED)",
+            subtitle = if (strings.isEnglish) "True #000000 background for OLED displays"
+            else "Глубокий чёрный фон для экономии энергии OLED",
+            checked = settings.amoledModeEnabled,
+            onCheckedChange = actions.onToggleAmoledMode,
+            shape = pixelGroupShape(1, 9),
+            testTag = "settings_amoled_switch"
         )
     }
     item(key = "dynamic_color") {
@@ -1342,11 +1670,11 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsDynamicColorSub,
             checked = settings.dynamicColorPref,
             onCheckedChange = actions.onToggleDynamicColor,
-            shape = pixelGroupShape(1, 4)
+            shape = pixelGroupShape(2, 9)
         )
     }
     item(key = "accent_palette") {
-        PixelGroupCard(shape = pixelGroupShape(2, 4)) {
+        PixelGroupCard(shape = pixelGroupShape(3, 9)) {
             SettingsOptionTitleRow(
                 icon = Icons.Filled.Palette,
                 title = strings.settingsAccentPaletteTitle,
@@ -1355,9 +1683,65 @@ private fun LazyListScope.appearanceSettingsItems(
             AccentPaletteSwatchStrip(
                 options = paletteOptions,
                 selected = settings.accentPalettePreset,
+                customHex = settings.customAccentHex,
                 onSelect = actions.onSelectAccentPalette
             )
+            if (settings.accentPalettePreset == "custom") {
+                CustomAccentHexRow(
+                    currentHex = settings.customAccentHex,
+                    isEnglish = strings.isEnglish,
+                    onSaveHex = actions.onSaveCustomAccentHex
+                )
+            }
         }
+    }
+    item(key = "custom_font") {
+        PixelSwitchRow(
+            icon = Icons.Filled.FontDownload,
+            title = if (strings.isEnglish) "Custom typography" else "Фирменные шрифты",
+            subtitle = if (strings.isEnglish) "Manrope headings and Inter interface text"
+            else "Manrope для заголовков и Inter для интерфейса",
+            checked = settings.useCustomFontEnabled,
+            onCheckedChange = actions.onToggleUseCustomFont,
+            shape = pixelGroupShape(4, 9),
+            testTag = "settings_custom_font_switch"
+        )
+    }
+    item(key = "liquid_glass") {
+        PixelSwitchRow(
+            icon = Icons.Filled.WaterDrop,
+            title = if (strings.isEnglish) "Liquid glass surfaces" else "Эффект жидкого стекла",
+            subtitle = if (strings.isEnglish) "Refined translucent sheets and floating bars"
+            else "Полупрозрачные поверхности и мягкие блики",
+            checked = settings.liquidGlassEnabled,
+            onCheckedChange = actions.onToggleLiquidGlass,
+            shape = pixelGroupShape(5, 9),
+            testTag = "settings_liquid_glass_switch"
+        )
+    }
+    item(key = "hide_nav_labels") {
+        PixelSwitchRow(
+            icon = Icons.AutoMirrored.Filled.ViewList,
+            title = if (strings.isEnglish) "Minimal navigation bar" else "Скрыть подписи вкладок",
+            subtitle = if (strings.isEnglish) "Show clean icons only in the bottom navigation bar"
+            else "Показывать только иконки в нижней панели",
+            checked = settings.hideNavTabs,
+            onCheckedChange = actions.onToggleHideNavTabs,
+            shape = pixelGroupShape(6, 9),
+            testTag = "settings_hide_nav_tabs_switch"
+        )
+    }
+    item(key = "classic_track_menu") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Tune,
+            title = if (strings.isEnglish) "Classic track menu" else "Классическое меню трека",
+            subtitle = if (strings.isEnglish) "Use compact list styling for track actions"
+            else "Компактный список действий вместо карточек",
+            checked = settings.classicTrackMenuEnabled,
+            onCheckedChange = actions.onToggleClassicTrackMenu,
+            shape = pixelGroupShape(7, 9),
+            testTag = "settings_classic_menu_switch"
+        )
     }
     item(key = "language_picker") {
         PixelChoicePickerRow(
@@ -1366,13 +1750,13 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.languagePref,
             options = langOptions,
             onSelect = actions.onSelectLanguage,
-            shape = pixelGroupShape(3, 4)
+            shape = pixelGroupShape(8, 9)
         )
     }
 
     item(key = "sec_nav_layout") { PixelSectionHeader(strings.settingsSecNavigation) }
     item(key = "nav_preview") {
-        PixelGroupCard(shape = pixelGroupShape(0, 10)) {
+        PixelGroupCard(shape = pixelGroupShape(0, 12)) {
             NavBarMiniPreview(
                 style = settings.navBarStyle,
                 compact = settings.navBarCompact,
@@ -1390,7 +1774,7 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.navBarStyle,
             options = navStyleOptions,
             onSelect = actions.onSelectNavBarStyle,
-            shape = pixelGroupShape(1, 10)
+            shape = pixelGroupShape(1, 12)
         )
     }
     item(key = "nav_bar_compact") {
@@ -1400,7 +1784,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsNavBarCompactSub,
             checked = settings.navBarCompact,
             onCheckedChange = actions.onToggleNavBarCompact,
-            shape = pixelGroupShape(2, 10)
+            shape = pixelGroupShape(2, 12)
         )
     }
     item(key = "nav_bar_radius") {
@@ -1411,7 +1795,7 @@ private fun LazyListScope.appearanceSettingsItems(
             value = settings.navBarCornerRadiusDp,
             onValueChange = actions.onNavBarCornerRadiusChange,
             valueRange = 12f..34f,
-            shape = pixelGroupShape(3, 10)
+            shape = pixelGroupShape(3, 12)
         )
     }
     item(key = "nav_transition") {
@@ -1422,7 +1806,7 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.navTransitionStyle,
             options = navTransitionOptions,
             onSelect = actions.onSelectNavTransitionStyle,
-            shape = pixelGroupShape(4, 10)
+            shape = pixelGroupShape(4, 12)
         )
     }
     item(key = "motion_blur_enabled") {
@@ -1432,7 +1816,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsMotionBlurSub,
             checked = settings.motionBlurEnabled,
             onCheckedChange = actions.onToggleMotionBlur,
-            shape = pixelGroupShape(5, 10),
+            shape = pixelGroupShape(5, 12),
             testTag = "settings_motion_blur_switch"
         )
     }
@@ -1443,7 +1827,29 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.animationsLevel,
             options = animOptions,
             onSelect = actions.onSelectAnimationsLevel,
-            shape = pixelGroupShape(6, 10)
+            shape = pixelGroupShape(6, 12)
+        )
+    }
+    item(key = "staggered_list_anim") {
+        PixelSwitchRow(
+            icon = Icons.Filled.AutoAwesome,
+            title = strings.settingsStaggeredAnimTitle,
+            subtitle = strings.settingsStaggeredAnimSub,
+            checked = settings.staggeredListAnimations,
+            onCheckedChange = actions.onToggleStaggeredListAnimations,
+            shape = pixelGroupShape(7, 12),
+            testTag = "settings_staggered_anim_switch"
+        )
+    }
+    item(key = "show_beta_badge") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Waves,
+            title = strings.settingsShowBetaBadgeTitle,
+            subtitle = strings.settingsShowBetaBadgeSub,
+            checked = settings.showBetaBadgeOnHome,
+            onCheckedChange = actions.onToggleShowBetaBadgeOnHome,
+            shape = pixelGroupShape(8, 12),
+            testTag = "settings_show_beta_badge_switch"
         )
     }
     item(key = "default_start_tab") {
@@ -1453,7 +1859,7 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.defaultStartTab,
             options = startTabOptions,
             onSelect = actions.onSelectDefaultStartTab,
-            shape = pixelGroupShape(7, 10)
+            shape = pixelGroupShape(9, 12)
         )
     }
     item(key = "library_grid_folders") {
@@ -1463,7 +1869,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsLibraryGridFoldersSub,
             checked = settings.libraryGridFolders,
             onCheckedChange = actions.onToggleLibraryGridFolders,
-            shape = pixelGroupShape(8, 10)
+            shape = pixelGroupShape(10, 12)
         )
     }
     item(key = "show_scrollbar") {
@@ -1473,13 +1879,13 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsShowScrollbarSub,
             checked = settings.showScrollbar,
             onCheckedChange = actions.onToggleShowScrollbar,
-            shape = pixelGroupShape(9, 10)
+            shape = pixelGroupShape(11, 12)
         )
     }
 
     item(key = "sec_collage") { PixelSectionHeader(strings.settingsSecCollage) }
     item(key = "collage_template") {
-        PixelGroupCard(shape = pixelGroupShape(0, 6)) {
+        PixelGroupCard(shape = pixelGroupShape(0, 8)) {
             SettingsOptionTitleRow(
                 icon = Icons.Filled.Dashboard,
                 title = strings.settingsCollageTemplateTitle,
@@ -1499,7 +1905,18 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsAutoSwitchCollageSub,
             checked = settings.autoSwitchCollage,
             onCheckedChange = actions.onToggleAutoSwitchCollage,
-            shape = pixelGroupShape(1, 6)
+            shape = pixelGroupShape(1, 8)
+        )
+    }
+    item(key = "full_bleed_player_art") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Fullscreen,
+            title = strings.settingsFullBleedArtworkTitle,
+            subtitle = strings.settingsFullBleedArtworkSub,
+            checked = settings.fullBleedPlayerArtwork,
+            onCheckedChange = actions.onToggleFullBleedArtwork,
+            shape = pixelGroupShape(2, 8),
+            testTag = "settings_full_bleed_art_switch"
         )
     }
     item(key = "player_artwork_style") {
@@ -1510,11 +1927,11 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.playerArtworkStyle,
             options = artworkStyleOptions,
             onSelect = actions.onSelectPlayerArtworkStyle,
-            shape = pixelGroupShape(2, 6)
+            shape = pixelGroupShape(3, 8)
         )
     }
     item(key = "player_cover_size") {
-        PixelGroupCard(shape = pixelGroupShape(3, 6)) {
+        PixelGroupCard(shape = pixelGroupShape(4, 8)) {
             FrostedPlayerMiniPreview(settings = settings, strings = strings)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Filled.PhotoSizeSelectLarge, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
@@ -1558,7 +1975,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsSmoothCornersSub,
             checked = settings.smoothCornersEnabled,
             onCheckedChange = actions.onToggleSmoothCorners,
-            shape = pixelGroupShape(4, 6)
+            shape = pixelGroupShape(5, 8)
         )
     }
     item(key = "playlist_cover_zoom") {
@@ -1568,8 +1985,19 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsPlaylistCoverZoomSub,
             checked = settings.playlistCoverZoomOnPause,
             onCheckedChange = actions.onTogglePlaylistCoverZoomOnPause,
-            shape = pixelGroupShape(5, 6),
+            shape = pixelGroupShape(6, 8),
             testTag = "settings_playlist_cover_zoom_switch"
+        )
+    }
+    item(key = "cover_flow_enabled") {
+        PixelSwitchRow(
+            icon = Icons.Filled.ViewCarousel,
+            title = strings.settingsCoverFlowTitle,
+            subtitle = strings.settingsCoverFlowSub,
+            checked = settings.coverFlowEnabled,
+            onCheckedChange = actions.onToggleCoverFlow,
+            shape = pixelGroupShape(7, 8),
+            testTag = "settings_cover_flow_switch"
         )
     }
 
@@ -1580,7 +2008,7 @@ private fun LazyListScope.appearanceSettingsItems(
         "bars" to strings.vizStyleBars,
         "aurora" to strings.vizStyleAurora
     )
-    val glassTotalCount = 11 + (if (settings.blurEnabled) 2 else 0) + (if (settings.playerVisualizerEnabled) 1 else 0)
+    val glassTotalCount = 15 + (if (settings.blurEnabled) 2 else 0) + (if (settings.playerVisualizerEnabled) 1 else 0)
     var gIdx = 0
     val blurIdx = gIdx++
     item(key = "blur_enabled") {
@@ -1658,6 +2086,8 @@ private fun LazyListScope.appearanceSettingsItems(
                     visualizerEnabled = true,
                     visualizerStyle = settings.playerVisualizerStyle,
                     audioMeter = previewMeter,
+                    wavyEnabled = settings.wavySeekbarEnabled,
+                    glowEnabled = settings.seekbarGlowEnabled,
                     activeColor = MaterialTheme.colorScheme.primary,
                     secondaryColor = MaterialTheme.colorScheme.tertiary,
                     trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
@@ -1689,6 +2119,30 @@ private fun LazyListScope.appearanceSettingsItems(
             }
         }
     }
+    val wavySeekbarIdx = gIdx++
+    item(key = "wavy_seekbar_enabled") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Waves,
+            title = strings.settingsWavySeekbarTitle,
+            subtitle = strings.settingsWavySeekbarSub,
+            checked = settings.wavySeekbarEnabled,
+            onCheckedChange = actions.onToggleWavySeekbar,
+            shape = pixelGroupShape(wavySeekbarIdx, glassTotalCount),
+            testTag = "settings_wavy_seekbar_switch"
+        )
+    }
+    val seekbarGlowIdx = gIdx++
+    item(key = "seekbar_glow_enabled") {
+        PixelSwitchRow(
+            icon = Icons.Filled.AutoAwesome,
+            title = strings.settingsSeekbarGlowTitle,
+            subtitle = strings.settingsSeekbarGlowSub,
+            checked = settings.seekbarGlowEnabled,
+            onCheckedChange = actions.onToggleSeekbarGlow,
+            shape = pixelGroupShape(seekbarGlowIdx, glassTotalCount),
+            testTag = "settings_seekbar_glow_switch"
+        )
+    }
     val miniProgIdx = gIdx++
     item(key = "mini_progress") {
         PixelSwitchRow(
@@ -1699,6 +2153,30 @@ private fun LazyListScope.appearanceSettingsItems(
             onCheckedChange = actions.onToggleShowMiniPlayerProgress,
             shape = pixelGroupShape(miniProgIdx, glassTotalCount),
             testTag = "settings_mini_progress_switch"
+        )
+    }
+    val miniWaveBadgeIdx = gIdx++
+    item(key = "mini_wave_badge") {
+        PixelSwitchRow(
+            icon = Icons.Filled.GraphicEq,
+            title = strings.settingsMiniWaveBadgeTitle,
+            subtitle = strings.settingsMiniWaveBadgeSub,
+            checked = settings.showMiniPlayerWaveBadge,
+            onCheckedChange = actions.onToggleMiniWaveBadge,
+            shape = pixelGroupShape(miniWaveBadgeIdx, glassTotalCount),
+            testTag = "settings_mini_wave_badge_switch"
+        )
+    }
+    val liveHeaderWaveIdx = gIdx++
+    item(key = "live_header_wave") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Waves,
+            title = strings.settingsLiveHeaderWaveTitle,
+            subtitle = strings.settingsLiveHeaderWaveSub,
+            checked = settings.showLiveNowPlayingBadge,
+            onCheckedChange = actions.onToggleLiveNowPlayingBadge,
+            shape = pixelGroupShape(liveHeaderWaveIdx, glassTotalCount),
+            testTag = "settings_live_header_wave_switch"
         )
     }
     val miniGlowIdx = gIdx++
@@ -1836,63 +2314,193 @@ private fun LazyListScope.appearanceSettingsItems(
 private fun AccentPaletteSwatchStrip(
     options: List<Pair<String, String>>,
     selected: String,
+    customHex: String = "#006B58",
     onSelect: (String) -> Unit
 ) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp)
-    ) {
-        options.forEach { (key, label) ->
-            val swatchPair = when (key) {
-                "ocean" -> Color(0xFF00B4D8) to Color(0xFF03045E)
-                "emerald" -> Color(0xFF10B981) to Color(0xFF064E3B)
-                "sunset" -> Color(0xFFF97316) to Color(0xFF7C2D12)
-                "violet" -> Color(0xFFA855F7) to Color(0xFF3B0764)
-                else -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.tertiary
-            }
-            val isSelected = selected == key
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onSelect(key) }
-                    .padding(vertical = 4.dp)
+    val parsedCustom = remember(customHex) {
+        val cleaned = customHex.trim().removePrefix("#")
+        if (cleaned.length == 6) {
+            runCatching { Color(android.graphics.Color.parseColor("#$cleaned")) }
+                .getOrDefault(Color(0xFF006B58))
+        } else {
+            Color(0xFF006B58)
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        options.chunked(5).forEach { rowItems ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(swatchPair.first, swatchPair.second)))
-                        .border(
-                            width = if (isSelected) 2.5.dp else 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                            shape = CircleShape
-                        )
-                ) {
-                    if (isSelected) {
+                rowItems.forEach { (key, label) ->
+                    val swatchPair = when (key) {
+                        "slate" -> Color(0xFFC8D2DC) to Color(0xFF2B3540)
+                        "teal" -> Color(0xFF7ED8C2) to Color(0xFF006B58)
+                        "ocean" -> Color(0xFF8FCBFF) to Color(0xFF0D4A73)
+                        "emerald" -> Color(0xFF8FD5B1) to Color(0xFF154E36)
+                        "sunset" -> Color(0xFFE7BEA2) to Color(0xFF5D402B)
+                        "violet" -> Color(0xFFCFBDED) to Color(0xFF4C3F66)
+                        "graphite" -> Color(0xFFC7CED6) to Color(0xFF3A434D)
+                        "indigo" -> Color(0xFFB3C5FF) to Color(0xFF314478)
+                        "custom" -> parsedCustom to parsedCustom.copy(alpha = 0.55f)
+                        else -> MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.tertiary
+                    }
+                    val isSelected = selected == key
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelect(key) }
+                            .padding(vertical = 4.dp)
+                    ) {
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(10.dp)
+                                .size(34.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(Brush.linearGradient(listOf(swatchPair.first, swatchPair.second)))
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    shape = CircleShape
+                                )
+                        ) {
+                            if (isSelected) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                )
+                            }
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                repeat(5 - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomAccentHexRow(
+    currentHex: String,
+    isEnglish: Boolean,
+    onSaveHex: (String) -> Unit
+) {
+    var hexInput by remember(currentHex) { mutableStateOf(currentHex) }
+    val normalized = hexInput.trim().let { if (it.startsWith("#")) it else "#$it" }
+    val isValid = Regex("^#[0-9A-Fa-f]{6}$").matches(normalized)
+    val previewColor = if (isValid) {
+        Color(android.graphics.Color.parseColor(normalized))
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(previewColor)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), CircleShape)
+        )
+        OutlinedTextField(
+            value = hexInput,
+            onValueChange = { hexInput = it.take(7) },
+            singleLine = true,
+            label = { Text(if (isEnglish) "Accent HEX" else "HEX акцента") },
+            placeholder = { Text("#006B58") },
+            isError = hexInput.length >= 6 && !isValid,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("settings_custom_hex_input")
+        )
+        FilledTonalButton(
+            enabled = isValid,
+            onClick = { onSaveHex(normalized.uppercase()) },
+            modifier = Modifier.testTag("settings_custom_hex_apply")
+        ) {
+            Text(if (isEnglish) "Apply" else "Ок")
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HomeSectionsVisibilityCard(
+    visibleSections: Set<String>,
+    onToggleSection: (String) -> Unit,
+    isEnglish: Boolean,
+    shape: Shape
+) {
+    val sectionLabels = remember(isEnglish) {
+        listOf(
+            "mood_chips" to if (isEnglish) "Mood filters" else "Настроения",
+            "infinite_radio" to if (isEnglish) "Infinite Radio" else "Бесконечное радио",
+            "quick_access" to if (isEnglish) "Quick access" else "Быстрый доступ",
+            "discover" to if (isEnglish) "Discover" else "Рекомендации",
+            "recent" to if (isEnglish) "Recent" else "Недавние",
+            "library_preview" to if (isEnglish) "Library preview" else "Медиатека"
+        )
+    }
+    PixelGroupCard(shape = shape) {
+        SettingsOptionTitleRow(
+            icon = Icons.Filled.Dashboard,
+            title = if (isEnglish) "Home sections" else "Разделы главной",
+            subtitle = if (isEnglish) "Choose which blocks appear on your Home screen"
+            else "Выберите, какие блоки показывать на главном экране"
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            sectionLabels.forEach { (key, label) ->
+                val enabled = key in visibleSections
+                FilterChip(
+                    selected = enabled,
+                    onClick = { onToggleSection(key) },
+                    label = { Text(label) },
+                    leadingIcon = if (enabled) {
+                        { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    } else null,
+                    modifier = Modifier.testTag("settings_home_section_$key")
                 )
             }
         }
+    }
+}
+
+private fun settingsCategoryKeywords(category: SettingsCategory): String {
+    return when (category) {
+        SettingsCategory.MUSIC -> "scan folder lrc library podcast home section excluded import csv tsv m3u m3u8 txt demo"
+        SettingsCategory.PLAYBACK -> "quality crossfade speed shuffle queue sleep timer offline silence normalize similar radio lyrics clarity swipe"
+        SettingsCategory.APPEARANCE -> "theme dark light amoled black color palette hex accent font manrope inter glass liquid nav hide menu collage blur visualizer"
+        SettingsCategory.BEHAVIOR -> "gesture swipe haptics bluetooth driving screen shake"
+        SettingsCategory.EQUALIZER -> "eq bass 3d spatial dsp clarity preset"
+        SettingsCategory.CAPABILITIES -> "codec flac wav opus device audio output"
+        SettingsCategory.STORAGE -> "cache size clear cover download storage"
+        SettingsCategory.ACCOUNTS -> "spotify login sync profile account"
+        SettingsCategory.ABOUT -> "version backup export import restore"
     }
 }
 
@@ -2461,6 +3069,72 @@ private fun LazyListScope.playbackSettingsItems(
             onCheckedChange = actions.onToggleOfflineOnly,
             shape = pixelGroupShape(2, 3),
             testTag = "settings_offline_only_switch"
+        )
+    }
+
+    item(key = "sec_lastwave_playback") {
+        PixelSectionHeader(
+            if (strings.isEnglish) "Smart radio & clarity" else "Умное радио и чистота звука"
+        )
+    }
+    item(key = "auto_play_similar") {
+        PixelSwitchRow(
+            icon = Icons.Filled.AutoAwesome,
+            title = if (strings.isEnglish) "Auto-play similar tracks" else "Автоподбор похожих треков",
+            subtitle = if (strings.isEnglish) "Keep listening seamlessly after the queue ends"
+            else "Бесконечно продолжать поток после конца очереди",
+            checked = settings.autoPlaySimilarEnabled,
+            onCheckedChange = actions.onToggleAutoPlaySimilar,
+            shape = pixelGroupShape(0, 5),
+            testTag = "settings_autoplay_similar_switch"
+        )
+    }
+    item(key = "download_synced_lyrics") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Lyrics,
+            title = if (strings.isEnglish) "Download synced lyrics" else "Загружать синхронизированные тексты",
+            subtitle = if (strings.isEnglish) "Cache LRC lines alongside played tracks"
+            else "Сохранять тексты с таймкодами для офлайн-просмотра",
+            checked = settings.downloadSyncedLyricsEnabled,
+            onCheckedChange = actions.onToggleDownloadSyncedLyrics,
+            shape = pixelGroupShape(1, 5),
+            testTag = "settings_download_lyrics_switch"
+        )
+    }
+    item(key = "auto_download_liked") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Download,
+            title = if (strings.isEnglish) "Auto-download liked tracks" else "Автозагрузка избранных треков",
+            subtitle = if (strings.isEnglish) "Keep hearted songs available offline automatically"
+            else "Автоматически сохранять лайкнутые треки на устройство",
+            checked = settings.autoDownloadLikedEnabled,
+            onCheckedChange = actions.onToggleAutoDownloadLiked,
+            shape = pixelGroupShape(2, 5),
+            testTag = "settings_auto_download_liked_switch"
+        )
+    }
+    item(key = "master_clarity") {
+        PixelSwitchRow(
+            icon = Icons.Filled.AutoFixHigh,
+            title = if (strings.isEnglish) "Master clarity" else "Чёткость звучания",
+            subtitle = if (strings.isEnglish) "Subtle presence boost for cleaner vocals and highs"
+            else "Мягкая проработка вокала и высоких частот",
+            checked = settings.masterClarityEnabled,
+            onCheckedChange = actions.onToggleMasterClarity,
+            shape = pixelGroupShape(3, 5),
+            testTag = "settings_master_clarity_switch"
+        )
+    }
+    item(key = "stop_on_swipe_away") {
+        PixelSwitchRow(
+            icon = Icons.Filled.SwipeDown,
+            title = if (strings.isEnglish) "Stop on swipe away" else "Останавливать при закрытии",
+            subtitle = if (strings.isEnglish) "End playback when the app is swiped from recents"
+            else "Останавливать звук при смахивании из недавних",
+            checked = settings.stopOnSwipeAway,
+            onCheckedChange = actions.onToggleStopOnSwipeAway,
+            shape = pixelGroupShape(4, 5),
+            testTag = "settings_stop_swipe_switch"
         )
     }
 }
@@ -3221,13 +3895,16 @@ private fun SpotifyAccountGroupCard(
     }
 }
 
-private fun LazyListScope.aboutSettingsItems(strings: AppStrings) {
+private fun LazyListScope.aboutSettingsItems(
+    strings: AppStrings,
+    isAnimated: Boolean = true
+) {
     item(key = "about_hero") {
-        AboutHeroInteractiveCard(strings = strings)
+        AboutHeroInteractiveCard(strings = strings, isAnimated = isAnimated)
     }
 
     item(key = "about_shapes_showcase") {
-        AboutInteractiveShapesCard(strings = strings)
+        AboutInteractiveShapesCard(strings = strings, isAnimated = isAnimated)
     }
 
     item(key = "sec_engine") { PixelSectionHeader(strings.aboutEngineTitle) }
@@ -3235,7 +3912,10 @@ private fun LazyListScope.aboutSettingsItems(strings: AppStrings) {
 }
 
 @Composable
-private fun AboutHeroInteractiveCard(strings: AppStrings) {
+private fun AboutHeroInteractiveCard(
+    strings: AppStrings,
+    isAnimated: Boolean = true
+) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val morphCycle = remember {
@@ -3269,7 +3949,7 @@ private fun AboutHeroInteractiveCard(strings: AppStrings) {
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             ExpressiveLivingBackdropShapes(
-                isAnimated = true,
+                isAnimated = isAnimated,
                 modifier = Modifier.matchParentSize()
             )
             Column(
@@ -3326,7 +4006,7 @@ private fun AboutHeroInteractiveCard(strings: AppStrings) {
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                 ) {
-                                    LiveAnimatedWaveBadge(badgeSize = 14.dp, isAnimated = true)
+                                    LiveAnimatedWaveBadge(badgeSize = 14.dp, isAnimated = isAnimated)
                                     Text(
                                         text = strings.versionBetaBadge,
                                         style = MaterialTheme.typography.labelSmall,
@@ -3356,7 +4036,10 @@ private fun AboutHeroInteractiveCard(strings: AppStrings) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AboutInteractiveShapesCard(strings: AppStrings) {
+private fun AboutInteractiveShapesCard(
+    strings: AppStrings,
+    isAnimated: Boolean = true
+) {
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
     val interactivePolygons = remember {
@@ -3379,8 +4062,8 @@ private fun AboutInteractiveShapesCard(strings: AppStrings) {
             title = strings.aboutInteractiveShapesHint
         )
         AnimatedMorphingShapeRibbon(
-            isAnimated = true,
-            itemSize = 28.dp,
+            isAnimated = isAnimated,
+            itemSize = 26.dp,
             interactive = true
         )
         FlowRow(
@@ -3730,6 +4413,7 @@ private fun <T> PixelChoicePickerRow(
     if (showSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSheet = false },
+            sheetMaxWidth = 560.dp,
             containerColor = MaterialTheme.colorScheme.surface
         ) {
             Column(

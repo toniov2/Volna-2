@@ -248,6 +248,7 @@ fun AddTracksToPlaylistDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 560.dp,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
@@ -740,6 +741,7 @@ fun ListeningInsightsSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetMaxWidth = 560.dp,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(
@@ -915,6 +917,7 @@ fun BookmarksBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetMaxWidth = 560.dp,
         containerColor = MaterialTheme.colorScheme.surface
     ) {
         Column(

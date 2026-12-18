@@ -65,14 +65,16 @@ interface SpotifyWebApi {
     suspend fun getPlaylistItems(
         @Header("Authorization") bearerToken: String,
         @Path("playlist_id") playlistId: String,
-        @Query("limit") limit: Int = 50
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0
     ): SpotifyPlaylistTracksResponse
 
     @GET("v1/playlists/{playlist_id}/tracks")
     suspend fun getPlaylistTracks(
         @Header("Authorization") bearerToken: String,
         @Path("playlist_id") playlistId: String,
-        @Query("limit") limit: Int = 50
+        @Query("limit") limit: Int = 50,
+        @Query("offset") offset: Int = 0
     ): SpotifyPlaylistTracksResponse
 
     @GET("v1/search")

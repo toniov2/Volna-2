@@ -1,12 +1,15 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.MusicRepository
 import com.example.data.StorageBreakdown
 import com.example.data.local.DeviceEqProfile
+import com.example.data.local.PlaylistFileImporter
 import com.example.data.local.VolnaSettingsState
 import com.example.data.local.parseDeviceEqProfilesJson
 import com.example.data.model.AlbumGroup
@@ -193,7 +196,8 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         val hideBundledDemoTracks: Boolean,
         val hideShortTracksEnabled: Boolean,
         val minTrackDurationSec: Int,
-        val excludedFolderHints: Set<String>
+        val excludedFolderHints: Set<String>,
+        val excludedTrackIds: Set<String>
     )
 
     private val visibilityConfigFlow: Flow<VisibilityFilterConfig> = settingsState
@@ -202,7 +206,8 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 hideBundledDemoTracks = it.hideBundledDemoTracks,
                 hideShortTracksEnabled = it.hideShortTracksEnabled,
                 minTrackDurationSec = it.minTrackDurationSec,
-                excludedFolderHints = it.excludedFolderHints
+                excludedFolderHints = it.excludedFolderHints,
+                excludedTrackIds = it.excludedTrackIds
             )
         }
         .distinctUntilChanged()
@@ -658,6 +663,44 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 else "Включён режим «Только офлайн». Скачайте трек для воспроизведения.",
                 kind = VolnaToastKind.WARNING
             )
+            return
+        }
+        val hasPlayableAudio = !track.localCachePath.isNullOrBlank() || !track.streamUri.isNullOrBlank()
+        if (!hasPlayableAudio) {
+            val en = strings().isEnglish
+            if (track.sourceType == TrackSource.SPOTIFY) {
+                val trackId = track.id.removePrefix("sp_")
+                val deepUri = track.spotifyUri?.takeIf { it.isNotBlank() }
+                    ?: "https://open.spotify.com/track/$trackId"
+                val webFallback = "https://open.spotify.com/track/$trackId"
+                emitToast(
+                    message = if (en) {
+                        "Spotify restricted preview audio for «${track.title}»"
+                    } else {
+                        "Spotify ограничил превью для «${track.title}»"
+                    },
+                    kind = VolnaToastKind.WARNING,
+                    actionLabel = "Spotify",
+                    onAction = {
+                        val ctx = getApplication<Application>()
+                        val appIntent = Intent(Intent.ACTION_VIEW, deepUri.toUri()).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        runCatching { ctx.startActivity(appIntent) }.onFailure {
+                            val webIntent = Intent(Intent.ACTION_VIEW, webFallback.toUri()).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { ctx.startActivity(webIntent) }
+                        }
+                    }
+                )
+            } else {
+                emitToast(
+                    if (en) "Audio source unavailable for «${track.title}»"
+                    else "Аудиофайл недоступен для «${track.title}»",
+                    kind = VolnaToastKind.WARNING
+                )
+            }
             return
         }
         val playable = contextList.ifEmpty { listOf(track) }
@@ -1642,6 +1685,38 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(safeHandler) { repository.prefs.setDefaultPlaybackSpeed(clamped) }
     }
 
+    fun setFullBleedPlayerArtwork(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setFullBleedPlayerArtwork(enabled) }
+    }
+
+    fun setShowBetaBadgeOnHome(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setShowBetaBadgeOnHome(enabled) }
+    }
+
+    fun setWavySeekbarEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setWavySeekbarEnabled(enabled) }
+    }
+
+    fun setSeekbarGlowEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setSeekbarGlowEnabled(enabled) }
+    }
+
+    fun setCoverFlowEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setCoverFlowEnabled(enabled) }
+    }
+
+    fun setShowMiniPlayerWaveBadge(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setShowMiniPlayerWaveBadge(enabled) }
+    }
+
+    fun setShowLiveNowPlayingBadge(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setShowLiveNowPlayingBadge(enabled) }
+    }
+
+    fun setStaggeredListAnimations(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setStaggeredListAnimations(enabled) }
+    }
+
     fun clearSearchHistory() {
         _recentSearches.value = emptyList()
         emitToast(
@@ -1790,6 +1865,190 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.INFO)
     }
 
+    fun setCustomAccentHex(hex: String) {
+        viewModelScope.launch(safeHandler) {
+            repository.prefs.setCustomAccentHex(hex)
+            repository.prefs.setAccentPalettePreset("custom")
+            repository.prefs.setDynamicColorPref(false)
+        }
+        emitToast(strings().toastThemeUpdated, kind = VolnaToastKind.SUCCESS)
+    }
+
+    fun setAmoledModeEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setAmoledModeEnabled(enabled) }
+    }
+
+    fun setUseCustomFontEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setUseCustomFontEnabled(enabled) }
+    }
+
+    fun setLiquidGlassEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setLiquidGlassEnabled(enabled) }
+    }
+
+    fun setHideNavTabs(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setHideNavTabs(enabled) }
+    }
+
+    fun setAutoPlaySimilarEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setAutoPlaySimilarEnabled(enabled) }
+    }
+
+    fun setDownloadSyncedLyricsEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setDownloadSyncedLyricsEnabled(enabled) }
+    }
+
+    fun setAutoDownloadLikedEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setAutoDownloadLikedEnabled(enabled) }
+    }
+
+    fun setMasterClarityEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setMasterClarityEnabled(enabled) }
+    }
+
+    fun setPodcastsEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setPodcastsEnabled(enabled) }
+    }
+
+    fun setClassicTrackMenuEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setClassicTrackMenuEnabled(enabled) }
+    }
+
+    fun setStopOnSwipeAway(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setStopOnSwipeAway(enabled) }
+    }
+
+    fun setTrackExcluded(trackId: String, excluded: Boolean) {
+        viewModelScope.launch(safeHandler) {
+            repository.prefs.setTrackExcluded(trackId, excluded)
+            emitToast(
+                if (strings().isEnglish) {
+                    if (excluded) "Track excluded from library" else "Track restored"
+                } else {
+                    if (excluded) "Трек скрыт из библиотеки" else "Трек восстановлен"
+                },
+                kind = if (excluded) VolnaToastKind.WARNING else VolnaToastKind.SUCCESS
+            )
+        }
+    }
+
+    fun clearExcludedTracks() {
+        viewModelScope.launch(safeHandler) {
+            repository.prefs.clearExcludedTracks()
+            emitToast(
+                if (strings().isEnglish) "Excluded tracks cleared" else "Список исключений очищен",
+                kind = VolnaToastKind.SUCCESS
+            )
+        }
+    }
+
+    fun toggleHomeSection(sectionKey: String) {
+        viewModelScope.launch(safeHandler) {
+            val current = settingsState.value.visibleHomeSections.toMutableSet()
+            if (current.contains(sectionKey) && current.size > 1) {
+                current.remove(sectionKey)
+            } else {
+                current.add(sectionKey)
+            }
+            repository.prefs.setVisibleHomeSections(current)
+        }
+    }
+
+    fun startInfiniteRadio() {
+        val tracks = allTracks.value
+        if (tracks.isEmpty()) return
+        playPlaylist(tracks.shuffled(), shuffled = true)
+        emitToast(
+            if (strings().isEnglish) "Infinite Radio started" else "Бесконечное радио запущено",
+            kind = VolnaToastKind.SUCCESS
+        )
+    }
+
+    fun startTrackMix(seed: Track) {
+        val pool = allTracks.value.filter { it.id != seed.id }
+        val sameGenre = pool.filter {
+            it.genreTag.equals(seed.genreTag, ignoreCase = true) ||
+                it.artist.equals(seed.artist, ignoreCase = true)
+        }.shuffled()
+        val others = pool.filterNot { it in sameGenre }.shuffled()
+        val mix = listOf(seed) + sameGenre + others.take(15)
+        playPlaylist(mix, shuffled = false)
+        emitToast(
+            if (strings().isEnglish) "Mix based on ${seed.title}" else "Микс по треку «${seed.title}»",
+            kind = VolnaToastKind.SUCCESS
+        )
+    }
+
+    fun playMoodOrGenreRadio(query: String, label: String) {
+        val tracks = allTracks.value
+        if (tracks.isEmpty()) return
+        val q = query.lowercase(Locale.ROOT)
+        val matched = tracks.filter { t ->
+            t.genreTag.lowercase(Locale.ROOT).contains(q) ||
+                t.title.lowercase(Locale.ROOT).contains(q) ||
+                t.album.lowercase(Locale.ROOT).contains(q)
+        }
+        val queue = if (matched.isNotEmpty()) matched.shuffled() else tracks.shuffled()
+        playPlaylist(queue, shuffled = false)
+        emitToast(
+            if (strings().isEnglish) "$label radio" else "Радио: $label",
+            kind = VolnaToastKind.INFO
+        )
+    }
+
+    fun importPlaylistFromUri(uri: Uri) {
+        viewModelScope.launch(safeHandler) {
+            val app = getApplication<Application>()
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val fileName = uri.lastPathSegment.orEmpty()
+                    val text = app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        .orEmpty()
+                    val entries = PlaylistFileImporter.parse(text, fileName)
+                    val library = allTracks.value
+                    val matchedIds = entries.mapNotNull { entry ->
+                        val tLow = entry.title.lowercase(Locale.ROOT)
+                        val aLow = entry.artist.lowercase(Locale.ROOT)
+                        library.firstOrNull { track ->
+                            track.title.lowercase(Locale.ROOT).contains(tLow) ||
+                                (aLow.length > 2 && track.artist.lowercase(Locale.ROOT).contains(aLow))
+                        }?.id
+                    }.distinct()
+                    Triple(fileName, entries.size, matchedIds)
+                }
+            }
+            result.onSuccess { (fileName, parsedCount, matchedIds) ->
+                val cleanName = fileName.substringAfterLast('/').substringBeforeLast('.').ifBlank {
+                    if (strings().isEnglish) "Imported Playlist" else "Импортированный плейлист"
+                }
+                if (matchedIds.isNotEmpty()) {
+                    repository.createPlaylist(cleanName, "$parsedCount entries • ${matchedIds.size} matched")
+                    val created = playlists.first().firstOrNull { it.name == cleanName }
+                    if (created != null) {
+                        repository.addTracksToPlaylist(created.id, matchedIds)
+                    }
+                    emitToast(
+                        if (strings().isEnglish) "Imported ${matchedIds.size}/$parsedCount tracks"
+                        else "Импортировано ${matchedIds.size} из $parsedCount треков",
+                        kind = VolnaToastKind.SUCCESS
+                    )
+                } else {
+                    emitToast(
+                        if (strings().isEnglish) "Found $parsedCount entries, no matching library tracks"
+                        else "Найдено записей: $parsedCount, совпадений в медиатеке нет",
+                        kind = VolnaToastKind.WARNING
+                    )
+                }
+            }.onFailure {
+                emitToast(
+                    if (strings().isEnglish) "Could not read playlist file"
+                    else "Не удалось прочитать файл плейлиста",
+                    kind = VolnaToastKind.WARNING
+                )
+            }
+        }
+    }
+
     fun setCustomSpotifyClientId(clientId: String) {
         viewModelScope.launch(safeHandler) {
             repository.prefs.setCustomSpotifyClientId(clientId)
@@ -1829,7 +2088,11 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         tracks: List<Track>,
         config: VisibilityFilterConfig
     ): List<Track> {
-        if (!config.hideBundledDemoTracks && !config.hideShortTracksEnabled && config.excludedFolderHints.isEmpty()) {
+        if (!config.hideBundledDemoTracks &&
+            !config.hideShortTracksEnabled &&
+            config.excludedFolderHints.isEmpty() &&
+            config.excludedTrackIds.isEmpty()
+        ) {
             return tracks
         }
         val minDurationMs = config.minTrackDurationSec * 1000L
@@ -1841,10 +2104,8 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 cleaned.ifBlank { null }
             }
         }
-        if (!config.hideBundledDemoTracks && !config.hideShortTracksEnabled && excluded.isEmpty()) {
-            return tracks
-        }
         return tracks.filter { track ->
+            val notExcluded = track.id !in config.excludedTrackIds
             val demoAllowed = !(config.hideBundledDemoTracks && track.sourceType == TrackSource.BUNDLED)
             val durationAllowed = !config.hideShortTracksEnabled ||
                 track.durationMs <= 0L ||
@@ -1853,7 +2114,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                 val pathStr = (track.localCachePath ?: track.streamUri ?: "").lowercase(Locale.ROOT)
                 excluded.none { hint -> pathStr.contains(hint) }
             }
-            demoAllowed && durationAllowed && folderAllowed
+            notExcluded && demoAllowed && durationAllowed && folderAllowed
         }
     }
 

@@ -310,7 +310,11 @@ fun LibraryScreen(
         RoundedCornerShape(if (smoothCornersEnabled) 16.dp else 10.dp)
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
         val gridColumns = when {
             maxWidth >= 840.dp -> 4
             maxWidth >= 540.dp -> 2
@@ -1616,7 +1620,10 @@ fun AddToPlaylistSheet(
         "${strings.addToPlaylistTitle} (${tracksToAdd.size})"
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetMaxWidth = 560.dp
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

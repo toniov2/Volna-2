@@ -13,7 +13,7 @@ import java.security.SecureRandom
 object SpotifyPkceHelper {
     const val REDIRECT_URI = "volna://spotify-callback"
     private const val AUTH_ENDPOINT = "https://accounts.spotify.com/authorize"
-    private const val SCOPES = "user-read-private user-read-email user-library-read playlist-read-private playlist-read-collaborative"
+    private const val SCOPES = "user-read-private user-read-email user-library-read user-top-read user-read-recently-played playlist-read-private playlist-read-collaborative"
 
     fun generateCodeVerifier(): String {
         val bytes = ByteArray(64)

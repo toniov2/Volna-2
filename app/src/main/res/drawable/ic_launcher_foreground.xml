@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_volna_wave_fg_1797495833445"
+        android:width="98dp"
+        android:height="98dp"
+        android:drawable="@drawable/volna_launcher_icon_1797623197133"
         android:gravity="center" />
 </layer-list>

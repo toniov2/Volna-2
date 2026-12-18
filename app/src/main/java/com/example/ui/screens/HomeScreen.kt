@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -15,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,32 +68,48 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.RoundedPolygon
 import com.example.data.model.LibraryFilter
 import com.example.data.model.PlaybackUiState
 import com.example.data.model.Playlist
@@ -116,15 +134,23 @@ import com.example.ui.components.expressivePressBounce
 import com.example.ui.components.formatDuration
 import com.example.ui.components.rememberMorphCornerDp
 import com.example.ui.i18n.rememberAppStrings
+import com.example.data.local.DEFAULT_HOME_SECTIONS
+import com.example.ui.components.LastWaveMorphingShapeLoader
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.MorphPathBuffer
 import com.example.ui.theme.PolygonShape
 import com.example.ui.theme.VolnaMotion
+import com.example.ui.theme.volnaStaggeredReveal
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+private val LOSSLESS_FORMATS = setOf("FLAC", "WAV", "OPUS", "ALAC")
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     tracks: List<Track>,
@@ -162,8 +188,14 @@ fun HomeScreen(
     smoothCornersEnabled: Boolean = true,
     animationsLevel: String = "expressive",
     isAmbientActive: Boolean = true,
+    showBetaBadge: Boolean = false,
+    staggeredAnimations: Boolean = false,
     customDisplayName: String = "",
-    customAvatarUri: String? = null
+    customAvatarUri: String? = null,
+    visibleHomeSections: Set<String> = DEFAULT_HOME_SECTIONS,
+    onStartInfiniteRadio: () -> Unit = onShuffleAll,
+    onPlayMoodOrGenreRadio: (query: String, label: String) -> Unit = { _, _ -> onShuffleAll() },
+    onRefreshFeed: (() -> Unit)? = null
 ) {
     val strings = rememberAppStrings()
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
@@ -233,17 +265,16 @@ fun HomeScreen(
             tracks
         }
         base.filter {
-            it.audioFormat.uppercase() in setOf("FLAC", "WAV", "OPUS", "ALAC") ||
+            it.audioFormat.uppercase() in LOSSLESS_FORMATS ||
                 it.sampleRateHz >= 48000
         }
     }
 
-    val collageTracks = remember(tracks, filteredRecent, filteredMostPlayed, selectedFilter) {
-        if (selectedFilter == LibraryFilter.ALL) {
-            (filteredMostPlayed + filteredRecent + tracks).distinctBy { it.id }.take(5)
-        } else {
-            tracks.take(5)
-        }
+    val collageKey = remember(tracks, selectedFilter) {
+        tracks.asSequence().map { it.id }.sorted().joinToString(",")
+    }
+    val collageTracks = remember(collageKey, selectedFilter) {
+        tracks.sortedBy { it.id }.take(5)
     }
     val cardCornerDp = if (smoothCornersEnabled) 18.dp else 11.dp
     val roundedCoverShape = remember(cardCornerDp) { RoundedCornerShape(cardCornerDp) }
@@ -279,7 +310,84 @@ fun HomeScreen(
             if (gridColumns > 1) remainingTracks.chunked(gridColumns) else emptyList()
         }
 
+        val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val refreshScope = rememberCoroutineScope()
+        val pullState = rememberPullToRefreshState()
+        var isRefreshing by remember { mutableStateOf(false) }
+        var selectedMood by remember { mutableStateOf("all") }
+
+        val formattedDateUpper = remember(strings.isEnglish) {
+            val locale = if (strings.isEnglish) Locale.US else Locale("ru", "RU")
+            val pattern = if (strings.isEnglish) "EEEE, MMMM d" else "EEEE, d MMMM"
+            SimpleDateFormat(pattern, locale).format(Calendar.getInstance().time).uppercase(locale)
+        }
+
+        val moodOptions = remember(strings.isEnglish) {
+            if (strings.isEnglish) {
+                listOf(
+                    "all" to "All",
+                    "chill" to "Relax",
+                    "energy" to "Energy",
+                    "party" to "Party",
+                    "workout" to "Workout",
+                    "happy" to "Happy",
+                    "drive" to "On the road"
+                )
+            } else {
+                listOf(
+                    "all" to "Все",
+                    "chill" to "Релакс",
+                    "energy" to "Заряд энергии",
+                    "party" to "Вечеринка",
+                    "workout" to "Тренировка",
+                    "happy" to "Весёлая",
+                    "drive" to "В дороге"
+                )
+            }
+        }
+
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = {
+                if (!isRefreshing) {
+                    isRefreshing = true
+                    hapticTap()
+                    onRefreshFeed?.invoke()
+                    refreshScope.launch {
+                        delay(1100L)
+                        isRefreshing = false
+                    }
+                }
+            },
+            state = pullState,
+            indicator = {
+                val showIndicator = isRefreshing || pullState.distanceFraction > 0.04f
+                if (showIndicator) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp)
+                            .graphicsLayer {
+                                val pullPx = (pullState.distanceFraction.coerceIn(0f, 1.4f) * 64.dp.toPx())
+                                translationY = if (isRefreshing) 28.dp.toPx() else (pullPx - 28.dp.toPx()).coerceAtLeast(0f)
+                                val scale = if (isRefreshing) 1f else pullState.distanceFraction.coerceIn(0.4f, 1f)
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = if (isRefreshing) 1f else pullState.distanceFraction.coerceIn(0f, 1f)
+                            }
+                    ) {
+                        LastWaveMorphingShapeLoader(
+                            size = 46.dp,
+                            progress = if (isRefreshing) null else pullState.distanceFraction,
+                            contentDescriptionText = if (strings.isEnglish) "Refreshing feed" else "Обновление ленты"
+                        )
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
         LazyColumn(
+            state = homeListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = bottomOverlayPadding + 16.dp)
         ) {
@@ -293,43 +401,56 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)
             ) {
-                Surface(
-                    onClick = {
-                        hapticTap()
-                        onOpenVersionDialog()
-                    },
-                    interactionSource = versionBadgeInteraction,
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .expressivePressBounce(versionBadgeInteraction, pressedScale = 1.045f)
-                        .minimumInteractiveComponentSize()
-                        .testTag("home_version_badge")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
+                run {
+                    val badgeSurfaceColor = lerp(
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                        MaterialTheme.colorScheme.primaryContainer,
+                        0.28f
+                    )
+                    Surface(
+                        onClick = {
+                            hapticTap()
+                            onOpenVersionDialog()
+                        },
+                        interactionSource = versionBadgeInteraction,
+                        shape = CircleShape,
+                        color = badgeSurfaceColor,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+                        ),
+                        modifier = Modifier
+                            .expressivePressBounce(versionBadgeInteraction, pressedScale = 1.045f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("home_version_badge")
                     ) {
-                        LiveAnimatedWaveBadge(
-                            isAnimated = ambientAnimations,
-                            waveColor = MaterialTheme.colorScheme.primary,
-                            secondaryWaveColor = MaterialTheme.colorScheme.tertiary,
-                            containerColor = MaterialTheme.colorScheme.primaryContainer
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                offlineOnlyMode -> strings.statusOfflineActive
-                                authState.isConnected -> "${strings.statusSpotifyConnectedPrefix}${authState.userDisplayName ?: "OK"}"
-                                else -> strings.appBetaBadge
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 7.dp, end = 13.dp, top = 6.dp, bottom = 6.dp)
+                        ) {
+                            LiveAnimatedWaveBadge(
+                                isAnimated = ambientAnimations,
+                                badgeSize = 24.dp,
+                                waveColor = MaterialTheme.colorScheme.primary,
+                                secondaryWaveColor = MaterialTheme.colorScheme.tertiary,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = when {
+                                    offlineOnlyMode -> strings.statusOfflineActive
+                                    authState.isConnected -> "${strings.statusSpotifyConnectedPrefix}${authState.userDisplayName ?: "OK"}"
+                                    showBetaBadge -> strings.appBetaBadge
+                                    else -> strings.appName
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
 
@@ -340,6 +461,7 @@ fun HomeScreen(
                     TopActionCircleButton(
                         icon = Icons.Filled.FolderOpen,
                         contentDescription = strings.actionFiles,
+                        tapTiltDegrees = -18f,
                         onClick = {
                             hapticTap()
                             onImportAudioClick()
@@ -349,6 +471,8 @@ fun HomeScreen(
                     TopActionCircleButton(
                         icon = Icons.Filled.GraphicEq,
                         contentDescription = strings.actionEqualizerShort,
+                        tapTiltDegrees = 22f,
+                        spinOnTap = true,
                         onClick = {
                             hapticTap()
                             onOpenEqualizer()
@@ -389,93 +513,168 @@ fun HomeScreen(
             }
         }
 
-        // 2. Editorial Hero Mix Header + Shuffle Circle Button
+        // 2. Crisp Open-Canvas Editorial Hero: "Ваш микс" + Living Shapes + Morphing Buttons
         item(key = "home_hero_header", contentType = "hero_header") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            val cs = MaterialTheme.colorScheme
+            val shuffleInteraction = remember { MutableInteractionSource() }
+            val shufflePressed by shuffleInteraction.collectIsPressedAsState()
+            val shuffleMorph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Cookie8) }
+            val shufflePathBuffer = remember { MorphPathBuffer() }
+            val shuffleMorphProgress by animateFloatAsState(
+                targetValue = if (shufflePressed) 1f else 0.22f,
+                animationSpec = VolnaMotion.MorphShapeSpring,
+                label = "homeShuffleShapeMorph"
+            )
+            val shuffleRotDeg by animateFloatAsState(
+                targetValue = if (shufflePressed) 36f else 0f,
+                animationSpec = VolnaMotion.IconTiltSpring,
+                label = "homeShuffleRot"
+            )
+
+            val playInteraction = remember { MutableInteractionSource() }
+            val playPressed by playInteraction.collectIsPressedAsState()
+            val playMorph = remember { Morph(ExpressivePolygons.Clover4, ExpressivePolygons.SoftBurst10) }
+            val playPathBuffer = remember { MorphPathBuffer() }
+            val playMorphProgress by animateFloatAsState(
+                targetValue = if (playPressed) 1f else 0.14f,
+                animationSpec = VolnaMotion.MorphShapeSpring,
+                label = "homePlayShapeMorph"
+            )
+            val playRotDeg by animateFloatAsState(
+                targetValue = if (playPressed) 22f else 0f,
+                animationSpec = VolnaMotion.IconTiltSpring,
+                label = "homePlayRot"
+            )
+
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                    .padding(horizontal = 18.dp, vertical = 6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        text = strings.heroMixTitle,
-                        style = MaterialTheme.typography.displayMedium.copy(
-                            fontSize = 36.sp,
-                            lineHeight = 40.sp,
-                            letterSpacing = (-0.5).sp
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "$greetingText • ${strings.heroMixSubtitle}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    AnimatedMorphingShapeRibbon(
-                        isAnimated = ambientAnimations,
-                        interactive = true
-                    )
-                }
-
-                val shuffleInteraction = remember { MutableInteractionSource() }
-                val shufflePressed by shuffleInteraction.collectIsPressedAsState()
-                val shuffleMorph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Cookie8) }
-                val shufflePathBuffer = remember { MorphPathBuffer() }
-                val shuffleMorphProgress by animateFloatAsState(
-                    targetValue = if (shufflePressed) 1f else 0.14f,
-                    animationSpec = VolnaMotion.MorphShapeSpring,
-                    label = "homeShuffleShapeMorph"
+                Text(
+                    text = "$formattedDateUpper  •  $greetingText",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 1.0.sp,
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = cs.primary.copy(alpha = 0.90f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                val shuffleRotDeg by animateFloatAsState(
-                    targetValue = if (shufflePressed) 28f else 0f,
-                    animationSpec = VolnaMotion.IconTiltSpring,
-                    label = "homeShuffleRot"
-                )
-                val shuffleContainerColor = MaterialTheme.colorScheme.primaryContainer
-                val shuffleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(64.dp)
-                        .expressivePressBounce(shuffleInteraction, pressedScale = 1.09f)
-                        .minimumInteractiveComponentSize()
-                        .drawBehind {
-                            val p = shufflePathBuffer.build(
-                                morph = shuffleMorph,
-                                progress = shuffleMorphProgress,
-                                width = size.width,
-                                height = size.height,
-                                rotationDegrees = shuffleRotDeg
-                            )
-                            drawPath(path = p, color = shuffleContainerColor)
-                        }
-                        .clickable(
-                            interactionSource = shuffleInteraction,
-                            indication = androidx.compose.material3.ripple(bounded = false, radius = 32.dp),
-                            onClick = {
-                                hapticTap()
-                                onShuffleAll()
-                            }
-                        )
-                        .testTag("quick_shuffle_button")
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Shuffle,
-                        contentDescription = strings.actionMix,
-                        tint = shuffleContentColor,
-                        modifier = Modifier.size(28.dp)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp)
+                    ) {
+                        Text(
+                            text = remember(strings.heroMixTitle) { strings.heroMixTitle.replace('\n', ' ') },
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontSize = 31.sp,
+                                lineHeight = 35.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = (-0.8).sp
+                            ),
+                            color = cs.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        AnimatedMorphingShapeRibbon(
+                            isAnimated = ambientAnimations,
+                            itemSize = 24.dp,
+                            interactive = true
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val shuffleBg = cs.secondaryContainer
+                        val shuffleFg = cs.onSecondaryContainer
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(50.dp)
+                                .expressivePressBounce(shuffleInteraction, pressedScale = 1.06f)
+                                .minimumInteractiveComponentSize()
+                                .drawBehind {
+                                    val p = shufflePathBuffer.build(
+                                        morph = shuffleMorph,
+                                        progress = shuffleMorphProgress,
+                                        width = size.width,
+                                        height = size.height,
+                                        rotationDegrees = shuffleRotDeg
+                                    )
+                                    drawPath(path = p, color = shuffleBg)
+                                }
+                                .clickable(
+                                    interactionSource = shuffleInteraction,
+                                    indication = androidx.compose.material3.ripple(bounded = false, radius = 26.dp),
+                                    onClick = {
+                                        hapticTap()
+                                        onShuffleAll()
+                                    }
+                                )
+                                .testTag("quick_shuffle_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Shuffle,
+                                contentDescription = strings.actionMix,
+                                tint = shuffleFg,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        val playBg = cs.primary
+                        val playFg = cs.onPrimary
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(60.dp)
+                                .expressivePressBounce(playInteraction, pressedScale = 1.06f)
+                                .minimumInteractiveComponentSize()
+                                .drawBehind {
+                                    val p = playPathBuffer.build(
+                                        morph = playMorph,
+                                        progress = playMorphProgress,
+                                        width = size.width,
+                                        height = size.height,
+                                        rotationDegrees = playRotDeg
+                                    )
+                                    drawPath(path = p, color = playBg)
+                                }
+                                .clickable(
+                                    interactionSource = playInteraction,
+                                    indication = androidx.compose.material3.ripple(bounded = false, radius = 32.dp),
+                                    onClick = {
+                                        hapticTap()
+                                        val first = collageTracks.firstOrNull() ?: tracks.firstOrNull()
+                                        if (first != null) onPlayTrack(first, tracks.ifEmpty { collageTracks })
+                                        else onStartInfiniteRadio()
+                                    }
+                                )
+                                .testTag("home_hero_play_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.PlayArrow,
+                                contentDescription = strings.playCd,
+                                tint = playFg,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // 3. Pixel-style Responsive Artwork Collage (4 selectable templates)
+        // 3. Open-Canvas Sculpted Floating Artwork Collage (zero boxes!)
         if (collageTracks.isNotEmpty()) {
             item(key = "home_hero_collage", contentType = "hero_collage") {
                 Box(
@@ -493,7 +692,112 @@ fun HomeScreen(
                         },
                         modifier = Modifier
                             .widthIn(max = 520.dp)
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .padding(horizontal = 12.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+
+        // 4. Living Dual-Sine Wave Divider (softly breathes even on pause)
+        item(key = "home_living_wave_divider", contentType = "wave_divider") {
+            HomeLivingWaveRibbon(
+                isPlaying = playbackState.isPlaying,
+                animationsLevel = if (isAmbientActive) animationsLevel else "minimal",
+                primaryColor = MaterialTheme.colorScheme.primary,
+                secondaryColor = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .height(22.dp)
+            )
+        }
+
+        // 5. Four Living Morphing Polygon Quick-Action Emblems (open canvas — NO AI boxes!)
+        if ("quick_access" in visibleHomeSections || "infinite_radio" in visibleHomeSections) {
+            item(key = "home_morphing_quick_actions", contentType = "morph_quick_actions") {
+                val quickAmbientActive = ambientAnimations && playbackState.isPlaying
+                val sharedAmbientRot = if (quickAmbientActive) {
+                    val inf = rememberInfiniteTransition(label = "quickActionsSharedAmbient")
+                    inf.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 22000, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "quickActionsSharedRot"
+                    ).value
+                } else {
+                    0f
+                }
+                Row(
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    SculptedQuickAction(
+                        label = if (strings.isEnglish) "Liked" else "Любимые",
+                        badge = "${likedTracks.size}",
+                        icon = Icons.Filled.Favorite,
+                        idlePolygon = ExpressivePolygons.Clover4,
+                        pressedPolygon = ExpressivePolygons.SoftBurst10,
+                        containerColor = Color(0xFF214A70),
+                        iconTint = Color(0xFFB5DAFF),
+                        ambientRotationDeg = sharedAmbientRot,
+                        onClick = {
+                            hapticTap()
+                            onOpenLikedCollection()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SculptedQuickAction(
+                        label = if (strings.isEnglish) "Radio" else "Радио",
+                        badge = if (strings.isEnglish) "Flow" else "Поток",
+                        icon = Icons.Filled.Waves,
+                        idlePolygon = ExpressivePolygons.SoftBurst10,
+                        pressedPolygon = ExpressivePolygons.Cookie8,
+                        containerColor = Color(0xFF433262),
+                        iconTint = Color(0xFFE5CCFF),
+                        ambientRotationDeg = -sharedAmbientRot * 0.85f,
+                        onClick = {
+                            hapticTap()
+                            onStartInfiniteRadio()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_infinite_radio_card")
+                    )
+                    SculptedQuickAction(
+                        label = if (strings.isEnglish) "Discover" else "Новинки",
+                        badge = if (strings.isEnglish) "Mix" else "Микс",
+                        icon = Icons.Filled.AutoAwesome,
+                        idlePolygon = ExpressivePolygons.Cookie8,
+                        pressedPolygon = ExpressivePolygons.Clover4,
+                        containerColor = Color(0xFF174F49),
+                        iconTint = Color(0xFF96F0DE),
+                        ambientRotationDeg = sharedAmbientRot * 0.75f,
+                        onClick = {
+                            hapticTap()
+                            onOpenSmartMix(SmartMixType.RECENTLY_ADDED)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SculptedQuickAction(
+                        label = if (strings.isEnglish) "Offline" else "Офлайн",
+                        badge = "${downloadedTracks.size}",
+                        icon = Icons.Filled.HighQuality,
+                        idlePolygon = ExpressivePolygons.GemDiamond,
+                        pressedPolygon = ExpressivePolygons.Squircle,
+                        containerColor = Color(0xFF534022),
+                        iconTint = Color(0xFFF6D99A),
+                        ambientRotationDeg = -sharedAmbientRot * 0.6f,
+                        onClick = {
+                            hapticTap()
+                            onPlayOfflineCollection()
+                        },
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -600,8 +904,6 @@ fun HomeScreen(
                         )
                     )
                 }
-                val emblemMorph = remember { Morph(ExpressivePolygons.Cookie8, ExpressivePolygons.Cookie8) }
-                val emblemBuffer = remember { MorphPathBuffer() }
                 val emblemColor = cs.primary
                 Surface(
                     shape = RoundedCornerShape(26.dp),
@@ -634,18 +936,17 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                val liveEmblemRotState = if (ambientAnimations && playbackState.isPlaying) {
-                                    val inf = rememberInfiniteTransition(label = "dailyMixBadgeSpin")
-                                    inf.animateFloat(
-                                        initialValue = 0f,
-                                        targetValue = 360f,
-                                        animationSpec = infiniteRepeatable(
-                                            animation = tween(16000, easing = LinearEasing),
-                                            repeatMode = RepeatMode.Restart
-                                        ),
-                                        label = "dailyMixSpinDeg"
-                                    )
-                                } else null
+                                val emblemAngle = remember { androidx.compose.runtime.mutableFloatStateOf(10f) }
+                                androidx.compose.runtime.LaunchedEffect(ambientAnimations, playbackState.isPlaying) {
+                                    if (!ambientAnimations || !playbackState.isPlaying) return@LaunchedEffect
+                                    var lastFrameMs = androidx.compose.runtime.withFrameMillis { it }
+                                    while (true) {
+                                        val nowMs = androidx.compose.runtime.withFrameMillis { it }
+                                        val dtSec = ((nowMs - lastFrameMs).coerceIn(0L, 64L)) / 1000f
+                                        lastFrameMs = nowMs
+                                        emblemAngle.floatValue = (emblemAngle.floatValue + dtSec * 22.5f) % 360f
+                                    }
+                                }
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier.size(46.dp)
@@ -653,16 +954,12 @@ fun HomeScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
-                                            .drawBehind {
-                                                val p = emblemBuffer.build(
-                                                    morph = emblemMorph,
-                                                    progress = 0f,
-                                                    width = size.width,
-                                                    height = size.height,
-                                                    rotationDegrees = 10f + (liveEmblemRotState?.value ?: 0f)
-                                                )
-                                                drawPath(path = p, color = emblemColor)
+                                            .graphicsLayer {
+                                                rotationZ = emblemAngle.floatValue
+                                                clip = true
+                                                shape = cookie8BadgeShape
                                             }
+                                            .background(emblemColor)
                                     )
                                     Icon(
                                         imageVector = Icons.Filled.PlayArrow,
@@ -1464,6 +1761,67 @@ fun HomeScreen(
             }
         }
         }
+        }
+    }
+}
+
+@Composable
+private fun QuickAccessSquareCard(
+    title: String,
+    subtitle: String,
+    colors: List<Color>,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    val intSrc = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        interactionSource = intSrc,
+        shape = RoundedCornerShape(20.dp),
+        color = colors.first(),
+        modifier = Modifier
+            .size(width = 132.dp, height = 132.dp)
+            .expressivePressBounce(intSrc, pressedScale = 0.96f)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.linearGradient(colors))
+                .padding(14.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .align(Alignment.TopStart)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.align(Alignment.BottomStart)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 
@@ -1472,47 +1830,87 @@ private fun TopActionCircleButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tapTiltDegrees: Float = -14f,
+    spinOnTap: Boolean = false
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val morph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Squircle) }
+    val morph = remember { Morph(ExpressivePolygons.SoftCircle, ExpressivePolygons.Cookie8) }
     val pathBuffer = remember { MorphPathBuffer() }
-    val morphProgressState = animateFloatAsState(
+    var tapCount by remember { mutableIntStateOf(0) }
+    val tapBurst = remember { Animatable(0f) }
+    val tapSpin = remember { Animatable(0f) }
+
+    androidx.compose.runtime.LaunchedEffect(tapCount) {
+        if (tapCount > 0) {
+            tapBurst.snapTo(1f)
+            tapBurst.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.42f, stiffness = 420f)
+            )
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(tapCount, spinOnTap) {
+        if (tapCount > 0 && spinOnTap) {
+            tapSpin.snapTo(0f)
+            tapSpin.animateTo(
+                targetValue = 360f,
+                animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f)
+            )
+            tapSpin.snapTo(0f)
+        }
+    }
+
+    val holdMorphProgress by animateFloatAsState(
         targetValue = if (isPressed) 1f else 0f,
         animationSpec = VolnaMotion.MorphShapeSpring,
         label = "topActionMorph"
     )
-    val iconRotState = animateFloatAsState(
-        targetValue = if (isPressed) -9f else 0f,
+    val holdIconTilt by animateFloatAsState(
+        targetValue = if (isPressed) tapTiltDegrees * 0.65f else 0f,
         animationSpec = VolnaMotion.IconTiltSpring,
         label = "topActionTilt"
     )
     val bgColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val activeBgColor = MaterialTheme.colorScheme.primaryContainer
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .expressivePressBounce(interactionSource, pressedScale = 1.10f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.12f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(bounded = false, radius = 24.dp),
-                onClick = onClick
+                onClick = {
+                    tapCount += 1
+                    onClick()
+                }
             )
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(42.dp)
+                .graphicsLayer {
+                    val scale = 1f + tapBurst.value * 0.14f
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .drawBehind {
+                    val combinedMorph = maxOf(holdMorphProgress, tapBurst.value).coerceIn(0f, 1f)
                     val path = pathBuffer.build(
                         morph = morph,
-                        progress = morphProgressState.value,
+                        progress = combinedMorph,
                         width = size.width,
-                        height = size.height
+                        height = size.height,
+                        rotationDegrees = tapBurst.value * (if (spinOnTap) 36f else -22f)
                     )
-                    drawPath(path = path, color = bgColor)
+                    drawPath(
+                        path = path,
+                        color = lerp(bgColor, activeBgColor, (tapBurst.value * 0.65f).coerceIn(0f, 1f))
+                    )
                 }
         ) {
             Icon(
@@ -1521,7 +1919,16 @@ private fun TopActionCircleButton(
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .size(20.dp)
-                    .graphicsLayer { rotationZ = iconRotState.value }
+                    .graphicsLayer {
+                        rotationZ = if (spinOnTap) {
+                            tapSpin.value + holdIconTilt
+                        } else {
+                            holdIconTilt + tapBurst.value * tapTiltDegrees
+                        }
+                        val iconScale = 1f + tapBurst.value * 0.16f
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
             )
         }
     }
@@ -1599,6 +2006,7 @@ private fun HeroArtworkCollage(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .offset(x = (-12).dp)
+                                .then(tileFloatMod(2))
                                 .size(134.dp)
                                 .rotate(14f)
                         )
@@ -1611,6 +2019,7 @@ private fun HeroArtworkCollage(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .offset(x = (-42).dp, y = 10.dp)
+                                .then(tileFloatMod(3))
                                 .size(58.dp)
                         )
                     }
@@ -1622,6 +2031,7 @@ private fun HeroArtworkCollage(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .offset(x = 42.dp, y = (-10).dp)
+                                .then(tileFloatMod(4))
                                 .size(58.dp)
                         )
                     }
@@ -1632,6 +2042,7 @@ private fun HeroArtworkCollage(
                             onClick = { onTrackClick(t0) },
                             modifier = Modifier
                                 .align(Alignment.Center)
+                                .then(tileFloatMod(0))
                                 .size(180.dp)
                                 .border(3.dp, MaterialTheme.colorScheme.surface, CircleShape)
                         )
@@ -2009,5 +2420,204 @@ private fun SmartMixTile(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HomeLivingWaveRibbon(
+    isPlaying: Boolean,
+    animationsLevel: String,
+    primaryColor: Color,
+    secondaryColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val phase = if (animationsLevel != "minimal") {
+        val infinite = rememberInfiniteTransition(label = "homeWaveRibbonInf")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = if (isPlaying) 2800 else 6400,
+                    easing = LinearEasing
+                ),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "homeWaveRibbonPhase"
+        ).value
+    } else {
+        0.35f
+    }
+    val ampFactor by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.42f,
+        animationSpec = tween(durationMillis = 520),
+        label = "homeWaveRibbonAmp"
+    )
+    val primaryPath = remember { Path() }
+    val secondaryPath = remember { Path() }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        if (w <= 2f || h <= 2f) return@Canvas
+        val midY = h * 0.5f
+        val step = 10f
+        val ampPrimary = h * 0.28f * ampFactor
+        val ampSecondary = h * 0.20f * ampFactor
+        val twoPi = (2.0 * PI).toFloat()
+
+        primaryPath.reset()
+        secondaryPath.reset()
+
+        var x = 0f
+        var started = false
+        while (x <= w) {
+            val norm = (x / w).coerceIn(0f, 1f)
+            val edgeTaper = sin(norm * PI.toFloat()).coerceIn(0f, 1f)
+            val y1 = midY + sin(norm * twoPi * 2.2f - phase) * ampPrimary * edgeTaper
+            val y2 = midY + cos(norm * twoPi * 1.6f + phase * 0.8f) * ampSecondary * edgeTaper
+            if (!started) {
+                primaryPath.moveTo(x, y1)
+                secondaryPath.moveTo(x, y2)
+                started = true
+            } else {
+                primaryPath.lineTo(x, y1)
+                secondaryPath.lineTo(x, y2)
+            }
+            x += step
+        }
+
+        drawPath(
+            path = secondaryPath,
+            color = secondaryColor.copy(alpha = if (isPlaying) 0.34f else 0.18f),
+            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+        )
+        drawPath(
+            path = primaryPath,
+            color = primaryColor.copy(alpha = if (isPlaying) 0.20f else 0.10f),
+            style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round)
+        )
+        drawPath(
+            path = primaryPath,
+            brush = Brush.horizontalGradient(
+                colors = listOf(
+                    primaryColor.copy(alpha = 0.08f),
+                    primaryColor.copy(alpha = if (isPlaying) 0.82f else 0.48f),
+                    secondaryColor.copy(alpha = if (isPlaying) 0.78f else 0.44f),
+                    secondaryColor.copy(alpha = 0.08f)
+                )
+            ),
+            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
+        )
+    }
+}
+
+@Composable
+private fun SculptedQuickAction(
+    label: String,
+    badge: String,
+    icon: ImageVector,
+    idlePolygon: RoundedPolygon,
+    pressedPolygon: RoundedPolygon,
+    containerColor: Color,
+    iconTint: Color,
+    ambientRotationDeg: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val morph = remember(idlePolygon, pressedPolygon) { Morph(idlePolygon, pressedPolygon) }
+    val pathBuffer = remember { MorphPathBuffer() }
+
+    val morphProgress by animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0.16f,
+        animationSpec = VolnaMotion.MorphShapeSpring,
+        label = "sculptedQuickMorph"
+    )
+    val pressRotDeg by animateFloatAsState(
+        targetValue = if (isPressed) 28f else 0f,
+        animationSpec = VolnaMotion.IconTiltSpring,
+        label = "sculptedQuickPressRot"
+    )
+
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val polygonFill = if (isDark) {
+        containerColor
+    } else {
+        lerp(MaterialTheme.colorScheme.surfaceContainerHigh, iconTint, 0.30f)
+    }
+    val polygonBorder = remember(iconTint, isDark) {
+        iconTint.copy(alpha = if (isDark) 0.28f else 0.42f)
+    }
+    val effectiveIconTint = if (isDark) {
+        iconTint
+    } else {
+        lerp(containerColor, Color(0xFF0E141B), 0.36f)
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .expressivePressBounce(interactionSource, pressedScale = 1.06f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(bounded = false, radius = 38.dp),
+                onClick = onClick
+            )
+            .padding(vertical = 4.dp, horizontal = 2.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.size(58.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationZ = ambientRotationDeg + pressRotDeg
+                    }
+                    .drawBehind {
+                        val path = pathBuffer.build(
+                            morph = morph,
+                            progress = morphProgress,
+                            width = size.width,
+                            height = size.height,
+                            rotationDegrees = 0f
+                        )
+                        drawPath(path = path, color = polygonFill)
+                        drawPath(
+                            path = path,
+                            color = polygonBorder,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+            )
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = effectiveIconTint,
+                modifier = Modifier.size(23.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = badge,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
