@@ -282,8 +282,8 @@ fun rememberTransitionMotionBlurPx(
     triggerKey: Any?,
     enabled: Boolean,
     animationsLevel: String,
-    peakDp: Dp = 4.0.dp,
-    durationMs: Int = 220
+    peakDp: Dp = 4.8.dp,
+    durationMs: Int = 245
 ): State<Float> {
     val blurPx = remember { Animatable(0f) }
     val lastKey = remember { mutableStateOf(triggerKey) }

@@ -3,10 +3,10 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -56,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -165,14 +168,17 @@ fun PlaylistDetailScreen(
         val currentId = playbackState.currentTrack?.id
         playbackState.isPlaying && currentId != null && playlistTracks.any { it.id == currentId }
     }
-    val coverScale by animateFloatAsState(
-        targetValue = if (coverZoomOnPause && !isPlaylistPlaying) 0.92f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "playlistCoverScale"
-    )
+    val playWaveProgress = remember { Animatable(1f) }
+    var lastPlaylistPlaying by remember { mutableStateOf(isPlaylistPlaying) }
+    LaunchedEffect(isPlaylistPlaying) {
+        if (isPlaylistPlaying && !lastPlaylistPlaying && coverZoomOnPause) {
+            playWaveProgress.snapTo(0f)
+            playWaveProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
+        } else if (!isPlaylistPlaying && lastPlaylistPlaying) {
+            playWaveProgress.snapTo(1f)
+        }
+        lastPlaylistPlaying = isPlaylistPlaying
+    }
 
     Box(
         modifier = modifier
@@ -293,19 +299,47 @@ fun PlaylistDetailScreen(
 
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        TrackArtwork(
-                            artworkResName = playlist.artworkResName,
-                            artworkUrl = playlist.artworkUrl,
-                            contentDescription = playlist.name,
-                            shape = roundedArtwork,
-                            maxDecodeSizePx = 360,
-                            modifier = Modifier
-                                .size(152.dp)
-                                .graphicsLayer {
-                                    scaleX = coverScale
-                                    scaleY = coverScale
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(184.dp)
+                        ) {
+                            val wp = playWaveProgress.value
+                            if (wp in 0.005f..0.995f) {
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val fade = (1f - wp) * (1f - wp * 0.2f)
+                                    val r1 = size.minDimension * (0.40f + 0.20f * wp)
+                                    val r2 = size.minDimension * (0.38f + 0.14f * wp)
+                                    drawCircle(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                palette.vibrantAccent.copy(alpha = fade * 0.24f),
+                                                Color.Transparent
+                                            )
+                                        ),
+                                        radius = r1
+                                    )
+                                    drawCircle(
+                                        color = palette.vibrantAccent.copy(alpha = fade * 0.45f),
+                                        radius = r1 * 0.94f,
+                                        style = Stroke(width = (2.6f * (1f - wp * 0.5f)).dp.toPx())
+                                    )
+                                    drawCircle(
+                                        color = Color.White.copy(alpha = fade * 0.28f),
+                                        radius = r2 * 0.88f,
+                                        style = Stroke(width = (1.8f * (1f - wp * 0.4f)).dp.toPx())
+                                    )
                                 }
-                        )
+                            }
+                            TrackArtwork(
+                                artworkResName = playlist.artworkResName,
+                                artworkUrl = playlist.artworkUrl,
+                                contentDescription = playlist.name,
+                                shape = roundedArtwork,
+                                maxDecodeSizePx = 360,
+                                modifier = Modifier.size(152.dp)
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(16.dp))
 

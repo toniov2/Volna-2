@@ -1,13 +1,18 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -91,6 +96,31 @@ import com.example.ui.components.TrackListRow
 import com.example.ui.components.formatDuration
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.ExpressivePolygons
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.LaunchedEffect
+import com.example.data.model.SpotifyAuthState
+import com.example.data.remote.SpotifyPkceHelper
+import com.example.ui.components.PixelGroupCard
+import com.example.ui.components.pixelGroupShape
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -1049,3 +1079,520 @@ private fun BookmarkInputRow(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SpotifyHubSheet(
+    authState: SpotifyAuthState,
+    isSyncing: Boolean,
+    customClientId: String,
+    spotifyTracksCount: Int,
+    catalogResults: List<Track>,
+    isSearchingCatalog: Boolean,
+    playbackState: PlaybackUiState,
+    onConnectSpotify: (forceDialog: Boolean) -> Unit,
+    onSaveClientIdAndConnect: (String) -> Unit,
+    onSyncSpotify: () -> Unit,
+    onDisconnectSpotify: () -> Unit,
+    onOpenSpotifyWeb: () -> Unit,
+    onOpenSpotifyDashboard: () -> Unit,
+    onSearchCatalog: (String) -> Unit,
+    onClearCatalogSearch: () -> Unit,
+    onPlaySpotifyMix: () -> Unit,
+    onPlayTrack: (Track, List<Track>) -> Unit,
+    onLikeTrack: (Track) -> Unit,
+    onDownloadTrack: (Track) -> Unit,
+    onOpenTrackActions: (Track) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = rememberAppStrings()
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var clientIdInput by remember(customClientId) { mutableStateOf(customClientId) }
+    var searchQuery by remember { mutableStateOf("") }
+    var copiedUri by remember { mutableStateOf(false) }
+    var showClientIdRequiredError by remember { mutableStateOf(false) }
+    val clientIdFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(copiedUri) {
+        if (copiedUri) {
+            delay(2000L)
+            copiedUri = false
+        }
+    }
+
+    val spotifySurfaceBg = Color(0xFF13261E)
+    val spotifyAccent = Color(0xFF6ADBA0)
+    val spotifyBrightGreen = Color(0xFF1DB954)
+    val spotifyMutedText = Color(0xFFB3D5C3)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        sheetMaxWidth = 600.dp,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        modifier = Modifier.testTag("spotify_hub_sheet")
+    ) {
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 4.dp,
+                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 22.dp
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            item(key = "spotify_hub_hero") {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = spotifySurfaceBg,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (authState.isConnected) {
+                            spotifyBrightGreen.copy(alpha = 0.55f)
+                        } else {
+                            spotifyAccent.copy(alpha = 0.24f)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(16.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(spotifyBrightGreen.copy(alpha = 0.2f))
+                            ) {
+                                Canvas(modifier = Modifier.size(24.dp)) {
+                                    val w = size.width
+                                    val h = size.height
+                                    drawCircle(
+                                        color = spotifyAccent,
+                                        radius = size.minDimension * 0.47f,
+                                        style = Stroke(width = 1.9.dp.toPx())
+                                    )
+                                    drawArc(
+                                        color = spotifyAccent,
+                                        startAngle = 212f,
+                                        sweepAngle = 112f,
+                                        useCenter = false,
+                                        topLeft = Offset(w * 0.19f, h * 0.27f),
+                                        size = Size(w * 0.62f, h * 0.36f),
+                                        style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                    drawArc(
+                                        color = spotifyAccent,
+                                        startAngle = 214f,
+                                        sweepAngle = 108f,
+                                        useCenter = false,
+                                        topLeft = Offset(w * 0.23f, h * 0.43f),
+                                        size = Size(w * 0.54f, h * 0.28f),
+                                        style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (authState.isConnected) {
+                                        authState.userDisplayName ?: "Spotify"
+                                    } else {
+                                        if (strings.isEnglish) "Spotify Hub" else "Spotify Центр"
+                                    },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (authState.isConnected) {
+                                        val syncedLabel = if (strings.isEnglish) {
+                                            "$spotifyTracksCount synced tracks"
+                                        } else {
+                                            "$spotifyTracksCount треков синхр."
+                                        }
+                                        "${authState.userEmail ?: "OAuth 2.0 PKCE"} • $syncedLabel"
+                                    } else {
+                                        if (strings.isEnglish) {
+                                            "Browser OAuth 2.0 PKCE sign-in, library sync & live catalog"
+                                        } else {
+                                            "Вход через браузер OAuth 2.0 PKCE, синхронизация и живой поиск"
+                                        }
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = spotifyMutedText,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = strings.closeBtn,
+                                    tint = spotifyMutedText
+                                )
+                            }
+                        }
+
+                        if (authState.isConnected) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    onClick = onSyncSpotify,
+                                    enabled = !isSyncing,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = spotifyBrightGreen,
+                                        contentColor = Color(0xFF071A0E)
+                                    ),
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("spotify_hub_sync_button")
+                                ) {
+                                    if (isSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = Color(0xFF071A0E)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    } else {
+                                        Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                    }
+                                    Text(
+                                        text = if (isSyncing) strings.menuSpotifySyncing else strings.syncNowBtn,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                FilledTonalButton(
+                                    onClick = onPlaySpotifyMix,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("spotify_hub_play_mix_button")
+                                ) {
+                                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (strings.isEnglish) "Play Mix" else "Микс",
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onConnectSpotify(true) },
+                                    border = BorderStroke(1.dp, spotifyAccent.copy(alpha = 0.38f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = spotifyAccent),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("spotify_hub_switch_account_button")
+                                ) {
+                                    Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (strings.isEnglish) "Switch account" else "Сменить аккаунт",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = onOpenSpotifyWeb,
+                                    border = BorderStroke(1.dp, spotifyAccent.copy(alpha = 0.38f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = spotifyAccent),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("spotify_hub_web_button")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (strings.isEnglish) "Spotify Web" else "Веб-плеер",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onDisconnectSpotify,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("spotify_hub_disconnect_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.disconnectBtn)
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    val trimmed = clientIdInput.trim()
+                                    when {
+                                        authState.isClientIdConfigured && trimmed.isBlank() -> onConnectSpotify(false)
+                                        trimmed.isNotBlank() -> onSaveClientIdAndConnect(trimmed)
+                                        else -> {
+                                            showClientIdRequiredError = true
+                                            clientIdFocusRequester.requestFocus()
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = spotifyBrightGreen,
+                                    contentColor = Color(0xFF071A0E)
+                                ),
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("spotify_hub_connect_button")
+                            ) {
+                                Icon(Icons.Filled.CloudDone, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (strings.isEnglish) "Connect with Spotify Browser" else "Войти через браузер Spotify",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSpotifyWeb,
+                                border = BorderStroke(1.dp, spotifyAccent.copy(alpha = 0.42f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = spotifyAccent),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("spotify_hub_web_button")
+                            ) {
+                                Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (strings.isEnglish) "Open Spotify Web (open.spotify.com)" else "Открыть Spotify Web в браузере",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!authState.isConnected) {
+                item(key = "spotify_hub_setup") {
+                    PixelGroupCard(shape = RoundedCornerShape(22.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Key,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = strings.spotifyEnterClientIdTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = if (strings.isEnglish) {
+                                "Paste your Spotify App Client ID (PKCE, no secret needed) and add Redirect URI below."
+                            } else {
+                                "Вставьте Spotify Client ID (PKCE без секрета) и добавьте Redirect URI ниже в Spotify Dashboard."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (showClientIdRequiredError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = clientIdInput,
+                            onValueChange = {
+                                clientIdInput = it
+                                if (it.isNotBlank()) showClientIdRequiredError = false
+                            },
+                            label = { Text(strings.onboardingClientIdLabel) },
+                            placeholder = { Text(strings.onboardingClientIdHint) },
+                            isError = showClientIdRequiredError,
+                            supportingText = if (showClientIdRequiredError) {
+                                {
+                                    Text(
+                                        if (strings.isEnglish) "Enter Client ID first or open Developer Portal"
+                                        else "Введите Client ID или откройте Developer Portal"
+                                    )
+                                }
+                            } else null,
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(clientIdFocusRequester)
+                                .testTag("spotify_hub_client_id_input")
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    cm?.setPrimaryClip(ClipData.newPlainText("Volna Redirect URI", SpotifyPkceHelper.REDIRECT_URI))
+                                    copiedUri = true
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("spotify_hub_copy_uri_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (copiedUri) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (copiedUri) strings.onboardingCopiedToast else strings.onboardingCopyRedirectBtn,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onOpenSpotifyDashboard,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("spotify_hub_dashboard_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (strings.isEnglish) "Developer Portal" else "Портал Spotify",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                item(key = "spotify_hub_search_box") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (strings.isEnglish) "Live Spotify Catalog" else "Живой каталог Spotify",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = {
+                                searchQuery = it
+                                if (it.isBlank()) onClearCatalogSearch() else onSearchCatalog(it)
+                            },
+                            placeholder = {
+                                Text(
+                                    if (strings.isEnglish) "Search Spotify tracks & artists..."
+                                    else "Поиск треков и артистов в Spotify..."
+                                )
+                            },
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            searchQuery = ""
+                                            onClearCatalogSearch()
+                                        },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(Icons.Filled.Close, contentDescription = strings.searchClear)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("spotify_hub_search_input")
+                        )
+                        AnimatedVisibility(visible = isSearchingCatalog) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                            )
+                        }
+                    }
+                }
+
+                if (catalogResults.isNotEmpty()) {
+                    itemsIndexed(
+                        items = catalogResults,
+                        key = { _, it -> "sp_hub_${it.id}" },
+                        contentType = { _, _ -> "spotify_hub_track" }
+                    ) { idx, track ->
+                        val isCurrent = playbackState.currentTrack?.id == track.id
+                        TrackListRow(
+                            track = track,
+                            isCurrent = isCurrent,
+                            isPlaying = isCurrent && playbackState.isPlaying,
+                            shape = pixelGroupShape(idx, catalogResults.size),
+                            onPlayClick = { onPlayTrack(track, catalogResults) },
+                            onLikeClick = { onLikeTrack(track) },
+                            onDownloadClick = { onDownloadTrack(track) },
+                            onOpenActions = { onOpenTrackActions(track) }
+                        )
+                    }
+                } else if (searchQuery.isNotBlank() && !isSearchingCatalog) {
+                    item(key = "spotify_hub_empty_search") {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = strings.emptyTracksTitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

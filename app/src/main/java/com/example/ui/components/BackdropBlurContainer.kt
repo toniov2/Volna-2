@@ -136,8 +136,8 @@ class VolnaBackdropHostLayout @JvmOverloads constructor(
         }
         val targetRadiusPx = maxRadiusDp.coerceIn(4f, 32f) * resources.displayMetrics.density * clamped
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val effectiveRadius = if (clamped <= 0.02f || targetRadiusPx < 1f) 0f else targetRadiusPx
-            val minStep = if (clamped >= 0.98f) 0.8f else 4.0f
+            val effectiveRadius = if (clamped <= 0.02f || targetRadiusPx < 0.8f) 0f else targetRadiusPx
+            val minStep = if (clamped >= 0.98f) 0.8f else 1.1f
             applyOverlayBlurApi31(effectiveRadius, minStepPx = minStep)
         }
     }

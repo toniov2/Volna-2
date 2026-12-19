@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -69,9 +72,12 @@ import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -168,6 +174,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -696,8 +704,8 @@ fun SettingsScreen(
                             triggerKey = activeCat.category,
                             enabled = settings.motionBlurEnabled,
                             animationsLevel = settings.animationsLevel,
-                            peakDp = 3.4.dp,
-                            durationMs = 190
+                            peakDp = 5.4.dp,
+                            durationMs = 235
                         )
                         AnimatedContent(
                             targetState = activeCat.category,
@@ -734,8 +742,8 @@ fun SettingsScreen(
                     triggerKey = compactOpenedCategoryId,
                     enabled = settings.motionBlurEnabled,
                     animationsLevel = settings.animationsLevel,
-                    peakDp = 3.8.dp,
-                    durationMs = 200
+                    peakDp = 5.8.dp,
+                    durationMs = 240
                 )
                 AnimatedContent(
                     targetState = compactOpenedCategoryId,
@@ -3904,10 +3912,20 @@ private fun SpotifyAccountGroupCard(
     actions: SystemSettingsActions,
     strings: AppStrings
 ) {
+    val context = LocalContext.current
     var clientIdInput by remember(settings.customSpotifyClientId) {
         mutableStateOf(settings.customSpotifyClientId)
     }
     var showClientIdRequiredHint by remember { mutableStateOf(false) }
+    var copiedRedirectUri by remember { mutableStateOf(false) }
+    val clientIdFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(copiedRedirectUri) {
+        if (copiedRedirectUri) {
+            kotlinx.coroutines.delay(2000L)
+            copiedRedirectUri = false
+        }
+    }
 
     PixelGroupCard(shape = pixelGroupShape(0, 2)) {
         if (authState.isConnected) {
@@ -3916,12 +3934,50 @@ private fun SpotifyAccountGroupCard(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = actions.onSyncSpotify, enabled = !isSyncing, modifier = Modifier.weight(1f)) {
-                    Text(if (isSyncing) strings.menuSpotifySyncing else strings.syncNowBtn)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = actions.onSyncSpotify,
+                    enabled = !isSyncing,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text(if (isSyncing) strings.menuSpotifySyncing else strings.syncNowBtn, maxLines = 1)
                 }
-                OutlinedButton(onClick = actions.onDisconnectSpotify, modifier = Modifier.weight(1f)) {
-                    Text(strings.disconnectBtn)
+                OutlinedButton(
+                    onClick = actions.onDisconnectSpotify,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Text(strings.disconnectBtn, maxLines = 1)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                FilledTonalButton(
+                    onClick = actions.onConnectSpotify,
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.Filled.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (strings.isEnglish) "Switch account" else "Сменить аккаунт",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        com.example.data.remote.SpotifyPkceHelper.openExternalUrl(
+                            context,
+                            com.example.data.remote.SpotifyPkceHelper.SPOTIFY_WEB_URL
+                        )
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (strings.isEnglish) "Spotify Web" else "Веб-плеер",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         } else {
@@ -3929,7 +3985,7 @@ private fun SpotifyAccountGroupCard(
                 text = if (authState.isClientIdConfigured) strings.spotifyPkceInfo else strings.spotifyNoClientIdInfo,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (showClientIdRequiredHint && !authState.isClientIdConfigured) {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 }
@@ -3940,12 +3996,38 @@ private fun SpotifyAccountGroupCard(
                     when {
                         authState.isClientIdConfigured -> actions.onConnectSpotify()
                         typedId.isNotBlank() -> actions.onSaveAndConnectSpotify(typedId)
-                        else -> showClientIdRequiredHint = true
+                        else -> {
+                            showClientIdRequiredHint = true
+                            clientIdFocusRequester.requestFocus()
+                        }
                     }
                 },
-                modifier = Modifier.fillMaxWidth().testTag("settings_spotify_login_button")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("settings_spotify_login_button")
             ) {
                 Text(strings.connectSpotifyBtn)
+            }
+            OutlinedButton(
+                onClick = {
+                    com.example.data.remote.SpotifyPkceHelper.openExternalUrl(
+                        context,
+                        com.example.data.remote.SpotifyPkceHelper.SPOTIFY_WEB_URL
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("settings_spotify_web_button")
+            ) {
+                Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (strings.isEnglish) "Open Spotify Web in Browser" else "Открыть Spotify Web в браузере",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
 
@@ -3964,9 +4046,13 @@ private fun SpotifyAccountGroupCard(
             },
             label = { Text(strings.onboardingClientIdLabel) },
             placeholder = { Text(strings.onboardingClientIdHint) },
+            isError = showClientIdRequiredHint && !authState.isClientIdConfigured,
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().testTag("settings_custom_client_id_input")
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(clientIdFocusRequester)
+                .testTag("settings_custom_client_id_input")
         )
         Text(
             text = strings.onboardingRedirectHint,
@@ -3975,11 +4061,52 @@ private fun SpotifyAccountGroupCard(
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             FilledTonalButton(
+                onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(
+                        ClipData.newPlainText("Volna Redirect URI", com.example.data.remote.SpotifyPkceHelper.REDIRECT_URI)
+                    )
+                    copiedRedirectUri = true
+                },
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Icon(
+                    imageVector = if (copiedRedirectUri) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (copiedRedirectUri) strings.onboardingCopiedToast else strings.onboardingCopyRedirectBtn,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = {
+                    com.example.data.remote.SpotifyPkceHelper.openExternalUrl(
+                        context,
+                        com.example.data.remote.SpotifyPkceHelper.SPOTIFY_DASHBOARD_URL
+                    )
+                },
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (strings.isEnglish) "Dashboard" else "Портал",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            FilledTonalButton(
                 onClick = { actions.onSaveCustomSpotifyClientId(clientIdInput) },
                 enabled = clientIdInput.trim() != settings.customSpotifyClientId,
-                modifier = Modifier.weight(1f).testTag("settings_save_client_id_button")
+                modifier = Modifier.weight(1f).height(48.dp).testTag("settings_save_client_id_button")
             ) {
-                Text(strings.onboardingSaveIdBtn)
+                Text(strings.onboardingSaveIdBtn, maxLines = 1)
             }
             if (settings.customSpotifyClientId.isNotBlank()) {
                 OutlinedButton(
@@ -3987,9 +4114,9 @@ private fun SpotifyAccountGroupCard(
                         clientIdInput = ""
                         actions.onSaveCustomSpotifyClientId("")
                     },
-                    modifier = Modifier.weight(1f).testTag("settings_clear_client_id_button")
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("settings_clear_client_id_button")
                 ) {
-                    Text(strings.onboardingClearIdBtn)
+                    Text(strings.onboardingClearIdBtn, maxLines = 1)
                 }
             }
         }

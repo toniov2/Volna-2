@@ -721,21 +721,21 @@ fun ExpressiveMiniPlayer(
 
                             val miniPlayInteraction = remember { MutableInteractionSource() }
                             val miniPlayPressed by miniPlayInteraction.collectIsPressedAsState()
-                            val miniPlayCornerPercent by androidx.compose.animation.core.animateIntAsState(
+                            val miniPlayCorner by animateDpAsState(
                                 targetValue = when {
-                                    miniPlayPressed -> 28
-                                    playbackState.isPlaying -> 36
-                                    else -> 50
+                                    miniPlayPressed -> 9.dp
+                                    playbackState.isPlaying -> 12.dp
+                                    else -> 21.dp
                                 },
                                 animationSpec = if (animationsLevel == "minimal") {
                                     tween(durationMillis = 120)
                                 } else {
                                     spring(
-                                        dampingRatio = 0.62f,
-                                        stiffness = 320f
+                                        dampingRatio = 0.72f,
+                                        stiffness = 360f
                                     )
                                 },
-                                label = "miniPlayMorphCornerPct"
+                                label = "miniPlayMorphCornerDp"
                             )
                             val miniPlayPulse = remember { Animatable(1f) }
                             var lastMiniPlaying by remember { mutableStateOf(playbackState.isPlaying) }
@@ -746,7 +746,7 @@ fun ExpressiveMiniPlayer(
                                         miniPlayPulse.snapTo(0.88f)
                                         miniPlayPulse.animateTo(
                                             targetValue = 1f,
-                                            animationSpec = spring(dampingRatio = 0.52f, stiffness = 360f)
+                                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f)
                                         )
                                     } else {
                                         miniPlayPulse.snapTo(1f)
@@ -774,7 +774,7 @@ fun ExpressiveMiniPlayer(
                                             scaleX = ps
                                             scaleY = ps
                                         }
-                                        .clip(RoundedCornerShape(percent = miniPlayCornerPercent.coerceIn(22, 50)))
+                                        .clip(RoundedCornerShape(miniPlayCorner))
                                         .background(playBtnContainer)
                                 ) {
                                     PlayPauseMorphIcon(
@@ -1173,11 +1173,11 @@ fun FullScreenPlayerOverlay(
                             val dragFrac = (drag / (rootH * 0.52f)).coerceIn(0f, 1f)
                             val m = (p * (1f - dragFrac * 0.78f)).coerceIn(0f, 1f)
                             if (m < 0.999f || drag > 0.5f) {
-                                val dragShiftY = drag * 0.52f * m
+                                val dragTopShift = drag * 0.22f * m
                                 val curL = (anchorL * (1f - m)).coerceIn(0f, rootW - 48f)
-                                val curT = (anchorT * (1f - m) + dragShiftY).coerceIn(0f, rootH - 28f)
+                                val curT = (anchorT * (1f - m) + dragTopShift).coerceIn(0f, rootH - 28f)
                                 val curR = (anchorR + (rootW - anchorR) * m).coerceIn(curL + 48f, rootW)
-                                val curB = (anchorB + (rootH - anchorB) * m + dragShiftY).coerceIn(curT + 28f, rootH)
+                                val curB = (anchorB + (rootH - anchorB) * m).coerceIn(curT + 28f, rootH)
                                 val corner = miniCornerPx * (1f - m)
                                 shape = MorphBoundsClipShape(curL, curT, curR, curB, corner)
                                 clip = true
@@ -1185,7 +1185,7 @@ fun FullScreenPlayerOverlay(
                                 shape = RectangleShape
                                 clip = false
                             }
-                            alpha = (m / 0.24f).coerceIn(0f, 1f)
+                            alpha = (m / 0.12f).coerceIn(0f, 1f)
                         }
                         .clickable(
                             interactionSource = sheetClickInteraction,
@@ -1247,24 +1247,24 @@ fun FullScreenPlayerOverlay(
                             val drag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
                             val dragFrac = (drag / (rootH * 0.52f)).coerceIn(0f, 1f)
                             val m = (p * (1f - dragFrac * 0.78f)).coerceIn(0f, 1f)
-                            val dragShiftY = drag * 0.52f * m
+                            val dragTopShift = drag * 0.22f * m
                             val curL = anchorL * (1f - m)
-                            val curT = (anchorT * (1f - m) + dragShiftY).coerceIn(0f, rootH - 28f)
+                            val curT = (anchorT * (1f - m) + dragTopShift).coerceIn(0f, rootH - 28f)
                             val curR = (anchorR + (rootW - anchorR) * m).coerceAtLeast(curL + 48f)
-                            val curB = (anchorB + (rootH - anchorB) * m + dragShiftY).coerceIn(curT + 28f, rootH)
+                            val curB = (anchorB + (rootH - anchorB) * m).coerceIn(curT + 28f, rootH)
                             val curCx = (curL + curR) * 0.5f
                             val curCy = (curT + curB) * 0.5f
-                            val contentScale = 0.88f + 0.12f * m
+                            val contentScale = 0.82f + 0.18f * m
                             scaleX = contentScale
                             scaleY = contentScale
-                            translationX = (curCx - rootW * 0.5f) * (1f - m) * 0.42f
-                            translationY = (curCy - rootH * 0.5f) * (1f - m) * 0.42f
+                            translationX = (curCx - rootW * 0.5f) * (1f - m) * 0.48f
+                            translationY = (curCy - rootH * 0.5f) * (1f - m) * 0.48f
                             if (settings.motionBlurEnabled && settings.animationsLevel != "minimal" && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                                 val flightEnvelope = (4f * m * (1f - m)).coerceIn(0f, 1f)
-                                val r = flightEnvelope * 5.5.dp.toPx()
+                                val r = flightEnvelope * 9.5.dp.toPx()
                                 renderEffect = if (r > 0.35f) {
                                     android.graphics.RenderEffect
-                                        .createBlurEffect(r * 0.28f, r, android.graphics.Shader.TileMode.CLAMP)
+                                        .createBlurEffect(r * 0.35f, r, android.graphics.Shader.TileMode.CLAMP)
                                         .asComposeRenderEffect()
                                 } else {
                                     null
@@ -1345,8 +1345,8 @@ fun FullScreenPlayerOverlay(
                         triggerKey = showLyrics,
                         enabled = settings.motionBlurEnabled,
                         animationsLevel = settings.animationsLevel,
-                        peakDp = 3.8.dp,
-                        durationMs = 190
+                        peakDp = 6.0.dp,
+                        durationMs = 230
                     )
                     AnimatedContent(
                         targetState = showLyrics,
@@ -1354,49 +1354,42 @@ fun FullScreenPlayerOverlay(
                             if (settings.animationsLevel == "minimal") {
                                 fadeIn(tween(90)) togetherWith fadeOut(tween(80))
                             } else {
-                                (fadeIn(tween(155)) + scaleIn(initialScale = 0.96f)) togetherWith
-                                    (fadeOut(tween(120)) + scaleOut(targetScale = 0.96f))
+                                (fadeIn(tween(165)) + scaleIn(initialScale = 0.96f)) togetherWith
+                                    (fadeOut(tween(130)) + scaleOut(targetScale = 0.96f))
                             }
                         },
                         label = "fullPlayerOrSyncedLyrics",
-                        modifier = playerContainerModifier.volnaMotionBlur(lyricsSwapBlurPx)
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .volnaMotionBlur(lyricsSwapBlurPx)
                     ) { lyricsMode ->
                         if (lyricsMode) {
-                            Box(
-                                modifier = if (isPortraitFullBleed) {
-                                    Modifier
-                                        .fillMaxSize()
-                                        .windowInsetsPadding(WindowInsets.safeDrawing)
-                                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                                } else {
-                                    Modifier.fillMaxSize()
-                                }
-                            ) {
-                                SyncedLyricsView(
-                                    playbackState = playbackState,
-                                    accentColor = palette.vibrantAccent,
-                                    animationsLevel = settings.animationsLevel,
-                                    defaultImmersive = settings.immersiveLyricsMode,
-                                    progressFlow = progressFlow,
-                                    fontScale = settings.lyricsFontSizeScale,
-                                    centerAligned = settings.lyricsCentered,
-                                    visualizerEnabled = settings.playerVisualizerEnabled,
-                                    visualizerStyle = settings.playerVisualizerStyle,
-                                    audioMeter = audioMeter,
-                                    audioMeterFlow = audioMeterFlow,
-                                    isSearchingOnline = isSearchingOnlineLyrics,
-                                    onFindOnlineLyrics = { manual ->
-                                        actions.onFindLyricsOnline(track, manual)
-                                    },
-                                    onTogglePlayPause = actions.onTogglePlayPause,
-                                    onSkipPrevious = actions.onSkipPrevious,
-                                    onSkipNext = actions.onSkipNext,
-                                    onSeekTo = actions.onSeekTo,
-                                    onEditLyrics = { showLyricsEditor = true },
-                                    onClose = { showLyrics = false }
-                                )
-                            }
+                            SyncedLyricsView(
+                                playbackState = playbackState,
+                                accentColor = palette.vibrantAccent,
+                                animationsLevel = settings.animationsLevel,
+                                defaultImmersive = settings.immersiveLyricsMode,
+                                progressFlow = progressFlow,
+                                fontScale = settings.lyricsFontSizeScale,
+                                centerAligned = settings.lyricsCentered,
+                                visualizerEnabled = settings.playerVisualizerEnabled,
+                                visualizerStyle = settings.playerVisualizerStyle,
+                                audioMeter = audioMeter,
+                                audioMeterFlow = audioMeterFlow,
+                                isSearchingOnline = isSearchingOnlineLyrics,
+                                onFindOnlineLyrics = { manual ->
+                                    actions.onFindLyricsOnline(track, manual)
+                                },
+                                onTogglePlayPause = actions.onTogglePlayPause,
+                                onSkipPrevious = actions.onSkipPrevious,
+                                onSkipNext = actions.onSkipNext,
+                                onSeekTo = actions.onSeekTo,
+                                onEditLyrics = { showLyricsEditor = true },
+                                onClose = { showLyrics = false },
+                                modifier = Modifier.fillMaxSize()
+                            )
                         } else {
+                            Box(modifier = playerContainerModifier) {
                             var seekStickSignal by remember { mutableIntStateOf(0) }
                             var suppressNextCoverAnim by remember { mutableStateOf(false) }
 
@@ -1456,9 +1449,8 @@ fun FullScreenPlayerOverlay(
                                                 .weight(1f)
                                                 .fillMaxWidth()
                                         ) {
-                                            val wideLimit = minOf(maxWidth, maxHeight).coerceAtLeast(240.dp)
-                                            val reqDp = settings.playerCoverSizeDp.coerceIn(260f, 520f).dp
-                                            val stillCoverDp = minOf(reqDp, wideLimit)
+                                            val wideLimit = minOf(maxWidth, maxHeight).coerceAtLeast(260.dp)
+                                            val stillCoverDp = (wideLimit * 0.88f).coerceIn(280.dp, 460.dp)
                                             PlayerArtworkSwipeCarousel(
                                                 track = track,
                                                 prevTrack = prevQueueTrack,
@@ -1803,12 +1795,19 @@ fun FullScreenPlayerOverlay(
                                         }
                                     }
 
-                                    // True edge-to-edge full-bleed player artwork with zero top black strip
+                                    // Framed high-clarity upper artwork: full composition visible with gentle side feathering
                                     Box(modifier = Modifier.fillMaxSize()) {
-                                        val artBgHeight = portraitMaxH * 0.78f
+                                        val artBgHeight = minOf(portraitMaxW * 1.04f, portraitMaxH * 0.54f)
+                                        val artTopOffset = (portraitMaxH * 0.045f).coerceAtLeast(24.dp)
+                                        val scrimBottom = if (settings.adaptivePaletteEnabled) {
+                                            lerp(Color(0xFF0B0E12), palette.surfaceBottomTint, 0.30f)
+                                        } else {
+                                            Color(0xFF0B0E12)
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .padding(top = artTopOffset)
                                                 .height(artBgHeight)
                                                 .align(Alignment.TopCenter)
                                         ) {
@@ -1855,24 +1854,32 @@ fun FullScreenPlayerOverlay(
                                                     actions.onSkipPrevious()
                                                 }
                                             )
+                                            // Subtle left/right edge feather so artwork blends cleanly on slightly wider/narrower screens
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(
+                                                        Brush.horizontalGradient(
+                                                            0.0f to scrimBottom.copy(alpha = 0.44f),
+                                                            0.07f to Color.Transparent,
+                                                            0.93f to Color.Transparent,
+                                                            1.0f to scrimBottom.copy(alpha = 0.44f)
+                                                        )
+                                                    )
+                                            )
                                         }
 
-                                        // Deep seamless scrim from artwork into dark atmospheric bottom
-                                        val scrimBottom = if (settings.adaptivePaletteEnabled) {
-                                            lerp(Color(0xFF0B0E12), palette.surfaceBottomTint, 0.30f)
-                                        } else {
-                                            Color(0xFF0B0E12)
-                                        }
+                                        // Seamless gradient blend above top inset and below artwork into controls
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .background(
                                                     Brush.verticalGradient(
-                                                        0.0f to Color.Black.copy(alpha = 0.24f),
-                                                        0.16f to Color.Transparent,
-                                                        0.46f to scrimBottom.copy(alpha = 0.28f),
-                                                        0.62f to scrimBottom.copy(alpha = 0.86f),
-                                                        0.75f to scrimBottom,
+                                                        0.0f to Color.Black.copy(alpha = 0.42f),
+                                                        0.12f to Color.Transparent,
+                                                        0.44f to Color.Transparent,
+                                                        0.56f to scrimBottom.copy(alpha = 0.72f),
+                                                        0.66f to scrimBottom,
                                                         1.0f to Color(0xFF090C10)
                                                     )
                                                 )
@@ -2686,6 +2693,7 @@ fun FullScreenPlayerOverlay(
                             }
                             }
                         }
+                        }
                     }
                 }
             }
@@ -2861,88 +2869,98 @@ fun SplitScreenPlayerPane(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                val splitArtScale by animateFloatAsState(
-                    targetValue = if (playbackState.isPlaying || settings.animationsLevel == "minimal") 1f else 0.93f,
-                    animationSpec = spring(dampingRatio = 0.54f, stiffness = Spring.StiffnessMediumLow),
-                    label = "splitArtScale"
-                )
                 val splitArtGlow by animateFloatAsState(
                     targetValue = if (playbackState.isPlaying) 1f else 0.25f,
                     animationSpec = tween(320),
                     label = "splitArtGlow"
                 )
-                AnimatedContent(
-                    targetState = track,
-                    contentKey = { it.id },
-                    transitionSpec = {
-                        if (settings.animationsLevel == "minimal") {
-                            fadeIn(tween(140)) togetherWith fadeOut(tween(120))
-                        } else {
-                            val dir = if (splitSkipDir >= 0) 1 else -1
-                            (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { (it * 0.2f).roundToInt() * dir } + fadeIn(tween(220)) + scaleIn(initialScale = 0.95f)) togetherWith
-                                (slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -(it * 0.2f).roundToInt() * dir } + fadeOut(tween(160)))
-                        }
-                    },
-                    label = "splitCoverSwitch"
-                ) { activeTrack ->
-                    val breath = if (splitPulseProgress.value in 0.01f..0.99f) {
-                        1f + sin(splitPulseProgress.value * PI.toFloat()) * 0.022f
-                    } else 1f
-                    val combinedScale = splitArtScale * breath
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(234.dp)
-                            .drawBehind {
-                                if (splitArtGlow > 0.02f) {
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(
-                                                splitAccent.copy(alpha = 0.22f * splitArtGlow),
-                                                Color.Transparent
-                                            )
-                                        ),
-                                        radius = this.size.maxDimension * 0.72f
-                                    )
-                                }
+                BoxWithConstraints(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val dynamicCoverSize = (maxWidth - 28.dp).coerceIn(200.dp, 296.dp)
+                    AnimatedContent(
+                        targetState = track,
+                        contentKey = { it.id },
+                        transitionSpec = {
+                            if (settings.animationsLevel == "minimal") {
+                                fadeIn(tween(140)) togetherWith fadeOut(tween(120))
+                            } else {
+                                val dir = if (splitSkipDir >= 0) 1 else -1
+                                (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { (it * 0.2f).roundToInt() * dir } + fadeIn(tween(220)) + scaleIn(initialScale = 0.95f)) togetherWith
+                                    (slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -(it * 0.2f).roundToInt() * dir } + fadeOut(tween(160)))
                             }
-                            .graphicsLayer {
-                                scaleX = combinedScale
-                                scaleY = combinedScale
-                                if (isVinylMode) {
-                                    rotationZ = splitVinylAngle.value
-                                }
-                            }
-                    ) {
-                        TrackArtwork(
-                            artworkResName = activeTrack.artworkResName,
-                            artworkUrl = activeTrack.artworkUrl,
-                            contentDescription = activeTrack.title,
-                            shape = artShape,
-                            maxDecodeSizePx = 560,
+                        },
+                        label = "splitCoverSwitch"
+                    ) { activeTrack ->
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .fillMaxSize()
-                                .border(
-                                    width = if (isVinylMode) 3.5.dp else 1.dp,
-                                    color = if (isVinylMode) Color.Black.copy(alpha = 0.72f)
-                                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                                    shape = artShape
+                                .size(dynamicCoverSize)
+                                .drawBehind {
+                                    if (splitArtGlow > 0.02f) {
+                                        drawCircle(
+                                            brush = Brush.radialGradient(
+                                                colors = listOf(
+                                                    splitAccent.copy(alpha = 0.22f * splitArtGlow),
+                                                    Color.Transparent
+                                                )
+                                            ),
+                                            radius = this.size.maxDimension * 0.72f
+                                        )
+                                    }
+                                    val sp = splitPulseProgress.value
+                                    if (settings.playPauseWaveEnabled && sp in 0.01f..0.99f) {
+                                        val fade = (1f - sp) * (1f - sp * 0.25f)
+                                        val waveR = this.size.minDimension * (0.44f + 0.30f * sp)
+                                        drawCircle(
+                                            color = splitAccent.copy(alpha = fade * 0.45f),
+                                            radius = waveR,
+                                            style = Stroke(width = (2.8f * (1f - sp * 0.5f)).dp.toPx())
+                                        )
+                                        drawCircle(
+                                            color = Color.White.copy(alpha = fade * 0.30f),
+                                            radius = waveR * 0.86f,
+                                            style = Stroke(width = (2.0f * (1f - sp * 0.45f)).dp.toPx())
+                                        )
+                                    }
+                                }
+                                .graphicsLayer {
+                                    if (isVinylMode) {
+                                        rotationZ = splitVinylAngle.value
+                                    }
+                                }
+                        ) {
+                            TrackArtwork(
+                                artworkResName = activeTrack.artworkResName,
+                                artworkUrl = activeTrack.artworkUrl,
+                                contentDescription = activeTrack.title,
+                                shape = artShape,
+                                maxDecodeSizePx = 640,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .border(
+                                        width = if (isVinylMode) 3.5.dp else 1.dp,
+                                        color = if (isVinylMode) Color.Black.copy(alpha = 0.72f)
+                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                                        shape = artShape
+                                    )
+                            )
+                            if (isVinylMode) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                        .border(1.5.dp, splitAccent.copy(alpha = 0.75f), CircleShape)
                                 )
-                        )
-                        if (isVinylMode) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f))
-                                    .border(1.5.dp, splitAccent.copy(alpha = 0.75f), CircleShape)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(13.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.background)
-                            )
+                                Box(
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.background)
+                                )
+                            }
                         }
                     }
                 }
@@ -5155,11 +5173,6 @@ private fun PlayerArtworkSwipeCarousel(
         }
     }
 
-    val playArtworkScale by animateFloatAsState(
-        targetValue = if (isPlaying || animationsLevel == "minimal") 1f else 0.93f,
-        animationSpec = spring(dampingRatio = 0.54f, stiffness = Spring.StiffnessMediumLow),
-        label = "carouselArtworkPlayScale"
-    )
     val playArtworkGlow by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0.25f,
         animationSpec = tween(320),
@@ -5169,12 +5182,9 @@ private fun PlayerArtworkSwipeCarousel(
     val currentDragPx = if (isDraggingCover) coverDragX.floatValue else coverSettleX.value
     val dragFraction = (currentDragPx / stepPx).coerceIn(-1f, 1f)
     val absFrac = abs(dragFraction)
-    val pulseBreath = if (playPulseProgress in 0.01f..0.99f) {
-        1f + sin(playPulseProgress * PI.toFloat()) * 0.022f
-    } else 1f
     val buttonShiftFraction = 1f - buttonSlideProgress.value
     val buttonSlidePx = activeButtonDir * (coverPx * 0.92f) * buttonShiftFraction
-    val mainScale = playArtworkScale * pulseBreath * (1f - absFrac * 0.08f) * (1f - buttonShiftFraction * 0.08f)
+    val mainScale = (1f - absFrac * 0.08f) * (1f - buttonShiftFraction * 0.08f)
 
     Box(
         contentAlignment = Alignment.Center,
@@ -5389,6 +5399,21 @@ private fun PlayerArtworkSwipeCarousel(
                             radius = this.size.maxDimension * 0.72f
                         )
                     }
+                    if (!isFullBleed && playPulseProgress in 0.01f..0.99f && absFrac < 0.6f) {
+                        val fade = (1f - playPulseProgress) * (1f - playPulseProgress * 0.25f) * (1f - absFrac)
+                        val rOuter = this.size.minDimension * (0.46f + 0.28f * playPulseProgress)
+                        val rInner = this.size.minDimension * (0.44f + 0.19f * playPulseProgress)
+                        drawCircle(
+                            color = dynamicAccent.copy(alpha = fade * 0.48f),
+                            radius = rOuter,
+                            style = Stroke(width = (3.0f * (1f - playPulseProgress * 0.5f)).dp.toPx())
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = fade * 0.34f),
+                            radius = rInner,
+                            style = Stroke(width = (2.0f * (1f - playPulseProgress * 0.45f)).dp.toPx())
+                        )
+                    }
                 }
                 .graphicsLayer {
                     translationX = currentDragPx + buttonSlidePx
@@ -5409,7 +5434,7 @@ private fun PlayerArtworkSwipeCarousel(
                         }
                     }
             ) {
-                val activeFullBleedZoom = if (isFullBleed && displayTrack.artworkResName == "img_cover_midnight_1796959185385") 1.28f else if (isFullBleed) 1.04f else 1f
+                val activeFullBleedZoom = if (isFullBleed && displayTrack.artworkResName == "img_cover_midnight_1796959185385") 1.12f else 1f
                 TrackArtwork(
                     artworkResName = displayTrack.artworkResName,
                     artworkUrl = displayTrack.artworkUrl,
@@ -5419,26 +5444,25 @@ private fun PlayerArtworkSwipeCarousel(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (isFullBleed) {
+                            if (isFullBleed && activeFullBleedZoom > 1.001f) {
                                 Modifier.graphicsLayer {
-                                    val bleedScale = activeFullBleedZoom * pulseBreath
-                                    scaleX = bleedScale
-                                    scaleY = bleedScale
+                                    scaleX = activeFullBleedZoom
+                                    scaleY = activeFullBleedZoom
                                 }
-                            } else {
+                            } else if (!isFullBleed) {
                                 Modifier.border(
                                     width = if (isVinylMode) 4.dp else 1.dp,
                                     color = if (isVinylMode) Color.Black.copy(alpha = 0.72f)
                                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
                                     shape = artworkShape
                                 )
-                            }
+                            } else Modifier
                         )
                 )
                 if (isFullBleed && playPulseProgress in 0.01f..0.99f) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val fade = (1f - playPulseProgress) * (1f - playPulseProgress * 0.25f)
-                        val center = Offset(size.width * 0.5f, size.height * 0.52f)
+                        val center = Offset(size.width * 0.5f, size.height * 0.50f)
                         val maxR = size.maxDimension * 0.68f
                         val r1 = size.minDimension * 0.14f + maxR * playPulseProgress
                         val r2 = size.minDimension * 0.08f + maxR * (playPulseProgress * 0.74f)

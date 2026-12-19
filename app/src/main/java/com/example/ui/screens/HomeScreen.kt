@@ -195,7 +195,8 @@ fun HomeScreen(
     visibleHomeSections: Set<String> = DEFAULT_HOME_SECTIONS,
     onStartInfiniteRadio: () -> Unit = onShuffleAll,
     onPlayMoodOrGenreRadio: (query: String, label: String) -> Unit = { _, _ -> onShuffleAll() },
-    onRefreshFeed: (() -> Unit)? = null
+    onRefreshFeed: (() -> Unit)? = null,
+    onOpenSpotifyHub: (() -> Unit)? = null
 ) {
     val strings = rememberAppStrings()
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
@@ -872,8 +873,11 @@ fun HomeScreen(
                             val primaryCtaCorner = rememberMorphCornerDp(primaryCtaInt, 22.dp, 12.dp, label = "homeEmptyCtaCorner")
                             Button(
                                 onClick = {
-                                    if (selectedFilter == LibraryFilter.SPOTIFY) onOpenAccountMenu()
-                                    else onImportAudioClick()
+                                    if (selectedFilter == LibraryFilter.SPOTIFY) {
+                                        onOpenSpotifyHub?.invoke() ?: onOpenAccountMenu()
+                                    } else {
+                                        onImportAudioClick()
+                                    }
                                 },
                                 interactionSource = primaryCtaInt,
                                 shape = RoundedCornerShape(primaryCtaCorner),
@@ -2402,13 +2406,13 @@ private fun HomeLivingWaveRibbon(
         animationsLevel = animationsLevel
     )
     val ampFactor by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.38f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 95f),
+        targetValue = if (isPlaying) 1f else 0.36f,
+        animationSpec = tween(durationMillis = 620, easing = VolnaMotion.FastDecelEase),
         label = "homeWaveRibbonAmp"
     )
     val waveAlpha by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.58f,
-        animationSpec = tween(durationMillis = 480, easing = VolnaMotion.FastDecelEase),
+        targetValue = if (isPlaying) 1f else 0.56f,
+        animationSpec = tween(durationMillis = 560, easing = VolnaMotion.FastDecelEase),
         label = "homeWaveRibbonAlpha"
     )
     val primaryPath = remember { Path() }
@@ -2419,7 +2423,7 @@ private fun HomeLivingWaveRibbon(
         val h = size.height
         if (w <= 2f || h <= 2f) return@Canvas
         val midY = h * 0.5f
-        val step = 10f
+        val step = 5f
         val ampPrimary = h * 0.28f * ampFactor
         val ampSecondary = h * 0.20f * ampFactor
         val twoPi = (2.0 * PI).toFloat()

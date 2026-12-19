@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Base64
+import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.net.toUri
@@ -15,6 +16,8 @@ import java.security.SecureRandom
 
 object SpotifyPkceHelper {
     const val REDIRECT_URI = "volna://spotify-callback"
+    const val SPOTIFY_WEB_URL = "https://open.spotify.com"
+    const val SPOTIFY_DASHBOARD_URL = "https://developer.spotify.com/dashboard"
     private const val AUTH_ENDPOINT = "https://accounts.spotify.com/authorize"
     private const val SCOPES = "user-read-private user-read-email user-library-read user-top-read user-read-recently-played playlist-read-private playlist-read-collaborative"
 
@@ -71,43 +74,78 @@ object SpotifyPkceHelper {
             .build()
     }
 
-    fun launchAuthFlow(context: Context, uri: Uri) {
+    fun launchAuthFlow(context: Context, uri: Uri): Boolean = openUriInCustomTabsOrBrowser(context, uri)
+
+    fun openExternalUrl(context: Context, url: String): Boolean =
+        runCatching { url.toUri() }.getOrNull()?.let { openUriInCustomTabsOrBrowser(context, it) } ?: false
+
+    private fun openUriInCustomTabsOrBrowser(context: Context, uri: Uri): Boolean {
         val needsNewTask = context !is Activity
         val customTabsPackage = runCatching {
             CustomTabsClient.getPackageName(context, PREFERRED_CUSTOM_TAB_PACKAGES, false)
         }.getOrNull()
 
-        val launchedCustomTab = runCatching {
-            val customTabsIntent = CustomTabsIntent.Builder()
+        val darkColors = CustomTabColorSchemeParams.Builder()
+            .setToolbarColor(0xFF12161B.toInt())
+            .setSecondaryToolbarColor(0xFF12161B.toInt())
+            .setNavigationBarColor(0xFF0E1216.toInt())
+            .build()
+
+        fun buildCustomTabsIntent(pkg: String?): CustomTabsIntent =
+            CustomTabsIntent.Builder()
                 .setShowTitle(true)
                 .setUrlBarHidingEnabled(true)
                 .setShareState(CustomTabsIntent.SHARE_STATE_OFF)
-                .setColorScheme(CustomTabsIntent.COLOR_SCHEME_SYSTEM)
+                .setColorScheme(CustomTabsIntent.COLOR_SCHEME_DARK)
+                .setDefaultColorSchemeParams(darkColors)
                 .setInstantAppsEnabled(false)
                 .build()
-            if (!customTabsPackage.isNullOrBlank()) {
-                customTabsIntent.intent.setPackage(customTabsPackage)
-            }
-            if (needsNewTask) {
-                customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            customTabsIntent.launchUrl(context, uri)
+                .apply {
+                    if (!pkg.isNullOrBlank()) {
+                        intent.setPackage(pkg)
+                    }
+                    if (needsNewTask) {
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+
+        if (!customTabsPackage.isNullOrBlank()) {
+            val launchedPreferred = runCatching {
+                buildCustomTabsIntent(customTabsPackage).launchUrl(context, uri)
+                true
+            }.getOrDefault(false)
+            if (launchedPreferred) return true
+        }
+
+        val launchedDefaultTabs = runCatching {
+            buildCustomTabsIntent(null).launchUrl(context, uri)
             true
         }.getOrDefault(false)
+        if (launchedDefaultTabs) return true
 
-        if (!launchedCustomTab) {
-            val fallback = Intent(Intent.ACTION_VIEW, uri).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                if (needsNewTask) {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            }
-            try {
-                context.startActivity(fallback)
-            } catch (_: ActivityNotFoundException) {
-                // No browser installed to handle OAuth URI
+        val directBrowserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            if (needsNewTask) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
+        val launchedBrowser = try {
+            context.startActivity(directBrowserIntent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+        if (launchedBrowser) return true
+
+        return runCatching {
+            val chooser = Intent.createChooser(directBrowserIntent, null).apply {
+                if (needsNewTask) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
     }
 }
 

@@ -183,7 +183,8 @@ fun LibraryScreen(
     smoothCornersEnabled: Boolean = true,
     showScrollbar: Boolean = true,
     motionBlurEnabled: Boolean = true,
-    animationsLevel: String = "expressive"
+    animationsLevel: String = "expressive",
+    onOpenSpotifyHub: (() -> Unit)? = null
 ) {
     val strings = rememberAppStrings()
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
@@ -498,7 +499,8 @@ fun LibraryScreen(
                                 isSyncing = isSyncingSpotify,
                                 displayName = authState.userDisplayName,
                                 onClick = {
-                                    if (authState.isConnected) onSyncSpotify() else onOpenAccountMenu()
+                                    onOpenSpotifyHub?.invoke()
+                                        ?: if (authState.isConnected) onSyncSpotify() else onOpenAccountMenu()
                                 },
                                 modifier = Modifier
                                     .weight(1f)
@@ -556,7 +558,8 @@ fun LibraryScreen(
                                     isSyncing = isSyncingSpotify,
                                     displayName = authState.userDisplayName,
                                     onClick = {
-                                        if (authState.isConnected) onSyncSpotify() else onOpenAccountMenu()
+                                        onOpenSpotifyHub?.invoke()
+                                            ?: if (authState.isConnected) onSyncSpotify() else onOpenAccountMenu()
                                     },
                                     modifier = Modifier
                                         .weight(1f)
@@ -728,8 +731,8 @@ fun LibraryScreen(
                 triggerKey = selectedTab,
                 enabled = motionBlurEnabled,
                 animationsLevel = animationsLevel,
-                peakDp = 3.2.dp,
-                durationMs = 175
+                peakDp = 5.4.dp,
+                durationMs = 225
             )
             AnimatedContent(
                 targetState = selectedTab,

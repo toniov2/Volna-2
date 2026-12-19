@@ -2,12 +2,13 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -171,11 +173,17 @@ fun ArtistProfileScreen(
         val curId = playbackState.currentTrack?.id
         playbackState.isPlaying && curId != null && artistTracks.any { it.id == curId }
     }
-    val heroScale by animateFloatAsState(
-        targetValue = if (coverZoomOnPause && !isArtistPlaying && artistTracks.isNotEmpty()) 0.94f else 1.0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-        label = "artistHeroScale"
-    )
+    val heroWaveProgress = remember { Animatable(1f) }
+    var lastArtistPlaying by remember { mutableStateOf(isArtistPlaying) }
+    LaunchedEffect(isArtistPlaying) {
+        if (isArtistPlaying && !lastArtistPlaying && coverZoomOnPause && artistTracks.isNotEmpty()) {
+            heroWaveProgress.snapTo(0f)
+            heroWaveProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing))
+        } else if (!isArtistPlaying && lastArtistPlaying) {
+            heroWaveProgress.snapTo(1f)
+        }
+        lastArtistPlaying = isArtistPlaying
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -207,7 +215,7 @@ fun ArtistProfileScreen(
                             artworkResName = fallbackRes,
                             artworkUrl = fallbackUrl,
                             wikiDescription = wikiInfo?.description,
-                            heroScale = heroScale,
+                            waveProgress = heroWaveProgress.value,
                             blurEnabled = blurEnabled,
                             blurRadiusDp = blurRadiusDp,
                             surfaceTopTint = palette.surfaceTopTint,
@@ -286,7 +294,7 @@ fun ArtistProfileScreen(
                         artworkResName = fallbackRes,
                         artworkUrl = fallbackUrl,
                         wikiDescription = wikiInfo?.description,
-                        heroScale = heroScale,
+                        waveProgress = heroWaveProgress.value,
                         blurEnabled = blurEnabled,
                         blurRadiusDp = blurRadiusDp,
                         surfaceTopTint = palette.surfaceTopTint,
@@ -425,7 +433,7 @@ private fun ArtistHeroCard(
     artworkResName: String,
     artworkUrl: String?,
     wikiDescription: String?,
-    heroScale: Float,
+    waveProgress: Float,
     blurEnabled: Boolean,
     blurRadiusDp: Float,
     surfaceTopTint: androidx.compose.ui.graphics.Color,
@@ -519,23 +527,45 @@ private fun ArtistHeroCard(
             val avatarShape = remember { PolygonShape(ExpressivePolygons.Cookie8) }
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(144.dp)
-                    .graphicsLayer {
-                        scaleX = heroScale
-                        scaleY = heroScale
-                    }
-                    .clip(avatarShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                modifier = Modifier.size(176.dp)
             ) {
-                TrackArtwork(
-                    artworkResName = artworkResName,
-                    artworkUrl = artworkUrl,
-                    contentDescription = artistName,
-                    shape = avatarShape,
-                    maxDecodeSizePx = 420,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (waveProgress in 0.005f..0.995f) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val fade = (1f - waveProgress) * (1f - waveProgress * 0.2f)
+                        val r1 = size.minDimension * (0.40f + 0.18f * waveProgress)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    accentTint.copy(alpha = fade * 0.26f),
+                                    Color.Transparent
+                                )
+                            ),
+                            radius = r1
+                        )
+                        drawCircle(
+                            color = accentTint.copy(alpha = fade * 0.48f),
+                            radius = r1 * 0.94f,
+                            style = Stroke(width = (2.6f * (1f - waveProgress * 0.5f)).dp.toPx())
+                        )
+                    }
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(144.dp)
+                        .clip(avatarShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                ) {
+                    TrackArtwork(
+                        artworkResName = artworkResName,
+                        artworkUrl = artworkUrl,
+                        contentDescription = artistName,
+                        shape = avatarShape,
+                        maxDecodeSizePx = 420,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))

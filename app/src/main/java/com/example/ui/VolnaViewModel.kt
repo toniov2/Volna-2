@@ -192,6 +192,12 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         false
     )
 
+    private val _spotifyHubResults = MutableStateFlow<List<Track>>(emptyList())
+    val spotifyHubResults: StateFlow<List<Track>> = _spotifyHubResults.asStateFlow()
+
+    private val _isSearchingSpotifyHub = MutableStateFlow(false)
+    val isSearchingSpotifyHub: StateFlow<Boolean> = _isSearchingSpotifyHub.asStateFlow()
+
     private data class VisibilityFilterConfig(
         val hideBundledDemoTracks: Boolean,
         val hideShortTracksEnabled: Boolean,
@@ -1796,7 +1802,13 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(safeHandler) {
             repository.startSpotifyLogin(forceDialog = forceDialog)
                 .onSuccess { uri ->
-                    SpotifyPkceHelper.launchAuthFlow(getApplication(), uri)
+                    if (!SpotifyPkceHelper.launchAuthFlow(getApplication(), uri)) {
+                        emitToast(
+                            if (strings().isEnglish) "No browser found to open Spotify login"
+                            else "Не найден браузер для входа в Spotify",
+                            kind = VolnaToastKind.WARNING
+                        )
+                    }
                 }
                 .onFailure { err ->
                     emitToast(
@@ -1805,6 +1817,50 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
         }
+    }
+
+    fun openSpotifyWebBrowser() {
+        if (!SpotifyPkceHelper.openExternalUrl(getApplication(), SpotifyPkceHelper.SPOTIFY_WEB_URL)) {
+            emitToast(
+                if (strings().isEnglish) "No browser found on this device" else "На устройстве не найден браузер",
+                kind = VolnaToastKind.WARNING
+            )
+        }
+    }
+
+    fun openSpotifyDashboard() {
+        if (!SpotifyPkceHelper.openExternalUrl(getApplication(), SpotifyPkceHelper.SPOTIFY_DASHBOARD_URL)) {
+            emitToast(
+                if (strings().isEnglish) "No browser found on this device" else "На устройстве не найден браузер",
+                kind = VolnaToastKind.WARNING
+            )
+        }
+    }
+
+    fun searchSpotifyHub(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
+            _spotifyHubResults.value = emptyList()
+            return
+        }
+        viewModelScope.launch(safeHandler) {
+            _isSearchingSpotifyHub.value = true
+            repository.searchSpotifyTracks(trimmed)
+                .onSuccess { _spotifyHubResults.value = it }
+                .onFailure { err ->
+                    _spotifyHubResults.value = emptyList()
+                    emitToast(
+                        err.message ?: if (strings().isEnglish) "Spotify search failed" else "Ошибка поиска в Spotify",
+                        kind = VolnaToastKind.WARNING
+                    )
+                }
+            _isSearchingSpotifyHub.value = false
+        }
+    }
+
+    fun clearSpotifyHubSearch() {
+        _spotifyHubResults.value = emptyList()
+        _isSearchingSpotifyHub.value = false
     }
 
     fun handleSpotifyCallback(uri: Uri) {
@@ -2111,7 +2167,13 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             }
             repository.startSpotifyLogin(forceDialog = forceDialog)
                 .onSuccess { uri ->
-                    SpotifyPkceHelper.launchAuthFlow(getApplication(), uri)
+                    if (!SpotifyPkceHelper.launchAuthFlow(getApplication(), uri)) {
+                        emitToast(
+                            if (strings().isEnglish) "No browser found to open Spotify login"
+                            else "Не найден браузер для входа в Spotify",
+                            kind = VolnaToastKind.WARNING
+                        )
+                    }
                 }
                 .onFailure { err ->
                     emitToast(
