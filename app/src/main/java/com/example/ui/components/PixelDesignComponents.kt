@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -697,13 +698,15 @@ fun VolnaBottomToastHost(
         targetState = toast,
         transitionSpec = {
             (slideInVertically(
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 620f)
-            ) { it / 2 } + fadeIn(tween(120)) + scaleIn(
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f)
+            ) { it + 48 } + fadeIn(tween(150)) + scaleIn(
                 initialScale = 0.94f,
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 620f)
-            )) togetherWith (slideOutVertically(tween(115)) { it / 2 } + fadeOut(tween(110)) + scaleOut(
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f)
+            )) togetherWith (slideOutVertically(
+                animationSpec = tween(240, easing = FastOutSlowInEasing)
+            ) { it + 48 } + fadeOut(tween(180)) + scaleOut(
                 targetScale = 0.95f,
-                animationSpec = tween(110)
+                animationSpec = tween(200)
             ))
         },
         label = "volnaSpotifyToast",

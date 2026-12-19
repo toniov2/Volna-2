@@ -19,3 +19,14 @@ val LocalSubScreenBottomPadding = compositionLocalOf { 112.dp }
  * Controls whether interactive chips, buttons, and player gestures emit subtle haptic feedback.
  */
 val LocalHapticsEnabled = compositionLocalOf { true }
+
+/**
+ * Controls whether horizontal iOS-style swipe actions (queue next / favorite) are enabled on track rows.
+ */
+val LocalTrackSwipeEnabled = compositionLocalOf { true }
+
+/**
+ * Controls whether morphing quick-action emblems on the Home screen gently spin in place.
+ */
+val LocalHomeAmbientSpinEnabled = compositionLocalOf { true }
+

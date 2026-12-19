@@ -118,7 +118,6 @@ import com.example.data.model.SpotifyAuthState
 import com.example.data.model.Track
 import com.example.player.BluetoothAudioDeviceInfo
 import com.example.ui.components.AccountAvatarButton
-import com.example.ui.components.AnimatedMorphingShapeRibbon
 import com.example.ui.components.BluetoothBatteryChip
 import com.example.ui.components.CompactPlayingBars
 import com.example.ui.components.ExpressiveFilterGroup
@@ -140,6 +139,7 @@ import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.MorphPathBuffer
 import com.example.ui.theme.PolygonShape
 import com.example.ui.theme.VolnaMotion
+import com.example.ui.theme.rememberCoastingPhase
 import com.example.ui.theme.volnaStaggeredReveal
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -207,9 +207,16 @@ fun HomeScreen(
         { if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
     }
 
-    val greetingText = remember(strings) {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        when (hour) {
+    val currentHour by androidx.compose.runtime.produceState(
+        initialValue = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    ) {
+        while (true) {
+            value = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            delay(60_000L)
+        }
+    }
+    val greetingText = remember(strings, currentHour) {
+        when (currentHour) {
             in 5..11 -> strings.greetingMorning
             in 12..17 -> strings.greetingDay
             in 18..22 -> strings.greetingEvening
@@ -274,7 +281,13 @@ fun HomeScreen(
         tracks.asSequence().map { it.id }.sorted().joinToString(",")
     }
     val collageTracks = remember(collageKey, selectedFilter) {
-        tracks.sortedBy { it.id }.take(5)
+        tracks.sortedBy { it.id }
+            .distinctBy { t ->
+                t.artworkResName?.takeIf { it.isNotBlank() }
+                    ?: t.artworkUrl?.takeIf { it.isNotBlank() }
+                    ?: t.id
+            }
+            .take(5)
     }
     val cardCornerDp = if (smoothCornersEnabled) 18.dp else 11.dp
     val roundedCoverShape = remember(cardCornerDp) { RoundedCornerShape(cardCornerDp) }
@@ -311,6 +324,10 @@ fun HomeScreen(
         }
 
         val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val isHeroVisible by remember {
+            androidx.compose.runtime.derivedStateOf { homeListState.firstVisibleItemIndex <= 2 }
+        }
+        val heroAmbientActive = ambientAnimations && isHeroVisible
         val refreshScope = rememberCoroutineScope()
         val pullState = rememberPullToRefreshState()
         var isRefreshing by remember { mutableStateOf(false) }
@@ -361,7 +378,13 @@ fun HomeScreen(
             },
             state = pullState,
             indicator = {
-                val showIndicator = isRefreshing || pullState.distanceFraction > 0.04f
+                val isAtExactTop by remember {
+                    androidx.compose.runtime.derivedStateOf {
+                        homeListState.firstVisibleItemIndex == 0 &&
+                            homeListState.firstVisibleItemScrollOffset == 0
+                    }
+                }
+                val showIndicator = isRefreshing || (isAtExactTop && pullState.distanceFraction > 0.25f)
                 if (showIndicator) {
                     Box(
                         modifier = Modifier
@@ -430,7 +453,7 @@ fun HomeScreen(
                             modifier = Modifier.padding(start = 7.dp, end = 13.dp, top = 6.dp, bottom = 6.dp)
                         ) {
                             LiveAnimatedWaveBadge(
-                                isAnimated = ambientAnimations,
+                                isAnimated = ambientAnimations && playbackState.isPlaying,
                                 badgeSize = 24.dp,
                                 waveColor = MaterialTheme.colorScheme.primary,
                                 secondaryWaveColor = MaterialTheme.colorScheme.tertiary,
@@ -584,12 +607,6 @@ fun HomeScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        AnimatedMorphingShapeRibbon(
-                            isAnimated = ambientAnimations,
-                            itemSize = 24.dp,
-                            interactive = true
-                        )
                     }
 
                     Row(
@@ -632,8 +649,8 @@ fun HomeScreen(
                             )
                         }
 
-                        val playBg = cs.primary
-                        val playFg = cs.onPrimary
+                        val playBg = com.example.ui.theme.AccentBlueButtonDark
+                        val playFg = com.example.ui.theme.AccentBlueOnButtonDark
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -685,7 +702,7 @@ fun HomeScreen(
                         tracks = collageTracks,
                         template = effectiveCollageTemplate,
                         smoothCorners = smoothCornersEnabled,
-                        animationsLevel = if (isAmbientActive) animationsLevel else "minimal",
+                        animationsLevel = if (heroAmbientActive && playbackState.isPlaying) animationsLevel else "minimal",
                         onTrackClick = { track ->
                             hapticTap()
                             onPlayTrack(track, collageTracks)
@@ -698,11 +715,11 @@ fun HomeScreen(
             }
         }
 
-        // 4. Living Dual-Sine Wave Divider (softly breathes even on pause)
+        // 4. Living Dual-Sine Wave Divider (softly breathes even on pause, pauses off-screen)
         item(key = "home_living_wave_divider", contentType = "wave_divider") {
             HomeLivingWaveRibbon(
                 isPlaying = playbackState.isPlaying,
-                animationsLevel = if (isAmbientActive) animationsLevel else "minimal",
+                animationsLevel = if (heroAmbientActive) animationsLevel else "minimal",
                 primaryColor = MaterialTheme.colorScheme.primary,
                 secondaryColor = MaterialTheme.colorScheme.tertiary,
                 modifier = Modifier
@@ -715,21 +732,17 @@ fun HomeScreen(
         // 5. Four Living Morphing Polygon Quick-Action Emblems (open canvas — NO AI boxes!)
         if ("quick_access" in visibleHomeSections || "infinite_radio" in visibleHomeSections) {
             item(key = "home_morphing_quick_actions", contentType = "morph_quick_actions") {
-                val quickAmbientActive = ambientAnimations && playbackState.isPlaying
-                val sharedAmbientRot = if (quickAmbientActive) {
-                    val inf = rememberInfiniteTransition(label = "quickActionsSharedAmbient")
-                    inf.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 360f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 22000, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart
-                        ),
-                        label = "quickActionsSharedRot"
-                    ).value
-                } else {
-                    0f
-                }
+                val ambientSpinEnabled = com.example.ui.components.LocalHomeAmbientSpinEnabled.current
+                val quickAmbientActive = heroAmbientActive && ambientSpinEnabled && playbackState.isPlaying
+                val sharedAmbientRot by rememberCoastingPhase(
+                    isActive = quickAmbientActive,
+                    periodMs = 16000,
+                    initialValue = 0f,
+                    maxValue = 360f,
+                    accelMs = 380f,
+                    decelMs = 700f,
+                    animationsLevel = animationsLevel
+                )
                 Row(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.Top,
@@ -850,9 +863,10 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             val primaryCtaInt = remember { MutableInteractionSource() }
                             val primaryCtaCorner = rememberMorphCornerDp(primaryCtaInt, 22.dp, 12.dp, label = "homeEmptyCtaCorner")
@@ -863,14 +877,23 @@ fun HomeScreen(
                                 },
                                 interactionSource = primaryCtaInt,
                                 shape = RoundedCornerShape(primaryCtaCorner),
-                                modifier = Modifier.expressivePressBounce(primaryCtaInt)
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = com.example.ui.theme.AccentBlueButtonDark,
+                                    contentColor = com.example.ui.theme.AccentBlueOnButtonDark
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth(0.86f)
+                                    .expressivePressBounce(primaryCtaInt)
                             ) {
                                 Text(
                                     text = if (selectedFilter == LibraryFilter.SPOTIFY) {
                                         strings.connectSpotifyBtn
                                     } else {
                                         strings.actionFiles
-                                    }
+                                    },
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (selectedFilter != LibraryFilter.ALL) {
@@ -881,10 +904,16 @@ fun HomeScreen(
                                     interactionSource = resetInt,
                                     shape = RoundedCornerShape(resetCorner),
                                     modifier = Modifier
+                                        .fillMaxWidth(0.86f)
                                         .expressivePressBounce(resetInt)
                                         .testTag("home_reset_filter_button")
                                 ) {
-                                    Text(strings.filterResetBtn)
+                                    Text(
+                                        text = strings.filterResetBtn,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -936,17 +965,15 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                val emblemAngle = remember { androidx.compose.runtime.mutableFloatStateOf(10f) }
-                                androidx.compose.runtime.LaunchedEffect(ambientAnimations, playbackState.isPlaying) {
-                                    if (!ambientAnimations || !playbackState.isPlaying) return@LaunchedEffect
-                                    var lastFrameMs = androidx.compose.runtime.withFrameMillis { it }
-                                    while (true) {
-                                        val nowMs = androidx.compose.runtime.withFrameMillis { it }
-                                        val dtSec = ((nowMs - lastFrameMs).coerceIn(0L, 64L)) / 1000f
-                                        lastFrameMs = nowMs
-                                        emblemAngle.floatValue = (emblemAngle.floatValue + dtSec * 22.5f) % 360f
-                                    }
-                                }
+                                val emblemRotDeg by rememberCoastingPhase(
+                                    isActive = heroAmbientActive && playbackState.isPlaying,
+                                    periodMs = 16000,
+                                    initialValue = 10f,
+                                    maxValue = 360f,
+                                    accelMs = 360f,
+                                    decelMs = 680f,
+                                    animationsLevel = animationsLevel
+                                )
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier.size(46.dp)
@@ -955,7 +982,7 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .size(44.dp)
                                             .graphicsLayer {
-                                                rotationZ = emblemAngle.floatValue
+                                                rotationZ = emblemRotDeg
                                                 clip = true
                                                 shape = cookie8BadgeShape
                                             }
@@ -971,14 +998,14 @@ fun HomeScreen(
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     val subtitleText = if (selectedFilter == LibraryFilter.ALL) {
-                                        "${strings.dailyMixSubtitle} • ${tracks.size} ${strings.tracksCountSuffix}"
+                                        strings.dailyMixSubtitle
                                     } else {
                                         "${tracks.size} ${strings.tracksCountSuffix}"
                                     }
                                     Text(
                                         text = strings.dailyMixTitle,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                     Text(
@@ -1221,7 +1248,7 @@ fun HomeScreen(
                                 text = if (strings.isEnglish) {
                                     "Play full ${strings.dailyMixTitle} (${tracks.size})"
                                 } else {
-                                    "Слушать весь ${strings.dailyMixTitle} (${tracks.size})"
+                                    "Слушать «${strings.dailyMixTitle}» (${tracks.size})"
                                 },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
@@ -1371,73 +1398,6 @@ fun HomeScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(2.dp))
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    item(key = "smart_chip_recent") {
-                        val chipInt = remember { MutableInteractionSource() }
-                        val chipCorner = com.example.ui.components.rememberMorphCornerDp(
-                            interactionSource = chipInt,
-                            idleCorner = 14.dp,
-                            pressedCorner = 9.dp,
-                            label = "smartChipRecent"
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { onOpenSmartMix(SmartMixType.RECENTLY_ADDED) },
-                            interactionSource = chipInt,
-                            shape = RoundedCornerShape(chipCorner),
-                            label = { Text(strings.smartMixRecentAdded) },
-                            leadingIcon = { Icon(Icons.Filled.History, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            modifier = Modifier
-                                .expressivePressBounce(chipInt, pressedScale = 1.05f)
-                                .minimumInteractiveComponentSize()
-                        )
-                    }
-                    item(key = "smart_chip_forgotten") {
-                        val chipInt = remember { MutableInteractionSource() }
-                        val chipCorner = com.example.ui.components.rememberMorphCornerDp(
-                            interactionSource = chipInt,
-                            idleCorner = 14.dp,
-                            pressedCorner = 9.dp,
-                            label = "smartChipForgotten"
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { onOpenSmartMix(SmartMixType.FORGOTTEN_GEMS) },
-                            interactionSource = chipInt,
-                            shape = RoundedCornerShape(chipCorner),
-                            label = { Text(strings.smartMixForgottenGems) },
-                            leadingIcon = { Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            modifier = Modifier
-                                .expressivePressBounce(chipInt, pressedScale = 1.05f)
-                                .minimumInteractiveComponentSize()
-                        )
-                    }
-                    item(key = "smart_chip_night") {
-                        val chipInt = remember { MutableInteractionSource() }
-                        val chipCorner = com.example.ui.components.rememberMorphCornerDp(
-                            interactionSource = chipInt,
-                            idleCorner = 14.dp,
-                            pressedCorner = 9.dp,
-                            label = "smartChipNight"
-                        )
-                        FilterChip(
-                            selected = false,
-                            onClick = { onOpenSmartMix(SmartMixType.NIGHT_CHILL) },
-                            interactionSource = chipInt,
-                            shape = RoundedCornerShape(chipCorner),
-                            label = { Text(strings.smartMixNightChill) },
-                            leadingIcon = { Icon(Icons.Filled.NightsStay, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                            modifier = Modifier
-                                .expressivePressBounce(chipInt, pressedScale = 1.05f)
-                                .minimumInteractiveComponentSize()
-                        )
-                    }
-                }
             }
         }
 
@@ -1947,18 +1907,20 @@ private fun HeroArtworkCollage(
     val cardCorner = if (smoothCorners) 22.dp else 12.dp
     val softRoundedSquare = remember(cardCorner) { RoundedCornerShape(cardCorner) }
     val pillCapsuleShape = remember { RoundedCornerShape(64.dp) }
-    val floatPhaseState = if (animationsLevel != "minimal") {
-        val inf = rememberInfiniteTransition(label = "heroCollageFloat")
-        inf.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(6200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "heroFloatPhase"
-        )
-    } else null
+    val floatPhaseState = rememberCoastingPhase(
+        isActive = animationsLevel != "minimal",
+        periodMs = 6200,
+        initialValue = 0f,
+        maxValue = (2.0 * PI).toFloat(),
+        accelMs = 420f,
+        decelMs = 740f,
+        animationsLevel = "expressive"
+    )
+    val floatAmp by animateFloatAsState(
+        targetValue = if (animationsLevel != "minimal") 1f else 0f,
+        animationSpec = tween(durationMillis = 520, easing = VolnaMotion.FastDecelEase),
+        label = "heroCollageFloatAmp"
+    )
 
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
@@ -1970,15 +1932,14 @@ private fun HeroArtworkCollage(
                 .width(boxWidth)
                 .height(236.dp)
         ) {
-            fun tileFloatMod(seed: Int): Modifier = if (floatPhaseState == null) {
-                Modifier
-            } else {
-                Modifier.graphicsLayer {
+            fun tileFloatMod(seed: Int): Modifier = Modifier.graphicsLayer {
+                val amp = floatAmp
+                if (amp > 0.004f) {
                     val p = floatPhaseState.value
                     val shift = sin(p + seed * 1.15f)
                     val sway = cos(p + seed * 0.9f)
-                    translationY = shift * 3.8f
-                    val breath = 1f + sway * 0.018f
+                    translationY = shift * 3.8f * amp
+                    val breath = 1f + sway * 0.018f * amp
                     scaleX = breath
                     scaleY = breath
                 }
@@ -2270,7 +2231,7 @@ private fun CollageTile(
             artworkUrl = track.artworkUrl,
             contentDescription = track.title,
             shape = shape,
-            maxDecodeSizePx = 360,
+            maxDecodeSizePx = 280,
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -2431,27 +2392,24 @@ private fun HomeLivingWaveRibbon(
     secondaryColor: Color,
     modifier: Modifier = Modifier
 ) {
-    val phase = if (animationsLevel != "minimal") {
-        val infinite = rememberInfiniteTransition(label = "homeWaveRibbonInf")
-        infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = if (isPlaying) 2800 else 6400,
-                    easing = LinearEasing
-                ),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "homeWaveRibbonPhase"
-        ).value
-    } else {
-        0.35f
-    }
+    val phase by rememberCoastingPhase(
+        isActive = isPlaying,
+        periodMs = 2800,
+        initialValue = 0.35f,
+        maxValue = (2.0 * PI).toFloat(),
+        accelMs = 360f,
+        decelMs = 680f,
+        animationsLevel = animationsLevel
+    )
     val ampFactor by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.42f,
-        animationSpec = tween(durationMillis = 520),
+        targetValue = if (isPlaying) 1f else 0.38f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 95f),
         label = "homeWaveRibbonAmp"
+    )
+    val waveAlpha by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.58f,
+        animationSpec = tween(durationMillis = 480, easing = VolnaMotion.FastDecelEase),
+        label = "homeWaveRibbonAlpha"
     )
     val primaryPath = remember { Path() }
     val secondaryPath = remember { Path() }
@@ -2489,12 +2447,12 @@ private fun HomeLivingWaveRibbon(
 
         drawPath(
             path = secondaryPath,
-            color = secondaryColor.copy(alpha = if (isPlaying) 0.34f else 0.18f),
+            color = secondaryColor.copy(alpha = 0.34f * waveAlpha),
             style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
         )
         drawPath(
             path = primaryPath,
-            color = primaryColor.copy(alpha = if (isPlaying) 0.20f else 0.10f),
+            color = primaryColor.copy(alpha = 0.20f * waveAlpha),
             style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round)
         )
         drawPath(
@@ -2502,8 +2460,8 @@ private fun HomeLivingWaveRibbon(
             brush = Brush.horizontalGradient(
                 colors = listOf(
                     primaryColor.copy(alpha = 0.08f),
-                    primaryColor.copy(alpha = if (isPlaying) 0.82f else 0.48f),
-                    secondaryColor.copy(alpha = if (isPlaying) 0.78f else 0.44f),
+                    primaryColor.copy(alpha = 0.82f * waveAlpha),
+                    secondaryColor.copy(alpha = 0.78f * waveAlpha),
                     secondaryColor.copy(alpha = 0.08f)
                 )
             ),
@@ -2535,8 +2493,14 @@ private fun SculptedQuickAction(
         animationSpec = VolnaMotion.MorphShapeSpring,
         label = "sculptedQuickMorph"
     )
+    var tapSpinCount by remember { mutableIntStateOf(0) }
+    val tapSpinDeg by animateFloatAsState(
+        targetValue = tapSpinCount * 90f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 260f),
+        label = "sculptedQuickTapSpin"
+    )
     val pressRotDeg by animateFloatAsState(
-        targetValue = if (isPressed) 28f else 0f,
+        targetValue = if (isPressed) 32f else 0f,
         animationSpec = VolnaMotion.IconTiltSpring,
         label = "sculptedQuickPressRot"
     )
@@ -2560,11 +2524,14 @@ private fun SculptedQuickAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .expressivePressBounce(interactionSource, pressedScale = 1.06f)
+            .expressivePressBounce(interactionSource, pressedScale = 1.07f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(bounded = false, radius = 38.dp),
-                onClick = onClick
+                onClick = {
+                    tapSpinCount++
+                    onClick()
+                }
             )
             .padding(vertical = 4.dp, horizontal = 2.dp)
     ) {
@@ -2576,7 +2543,7 @@ private fun SculptedQuickAction(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        rotationZ = ambientRotationDeg + pressRotDeg
+                        rotationZ = ambientRotationDeg + pressRotDeg + tapSpinDeg
                     }
                     .drawBehind {
                         val path = pathBuffer.build(

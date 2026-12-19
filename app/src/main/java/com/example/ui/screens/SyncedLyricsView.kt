@@ -74,9 +74,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -103,6 +106,7 @@ import com.example.ui.components.rememberMorphCornerDp
 import com.example.ui.i18n.rememberAppStrings
 import com.example.ui.theme.LyricsFontFamily
 import com.example.ui.theme.VolnaMotion
+import com.example.ui.theme.rememberCoastingPhase
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
@@ -186,21 +190,16 @@ fun SyncedLyricsView(
         lerp(Color.White, accentColor, 0.48f)
     }
 
-    // Subtle living aura behind lyrics (pauses cleanly when paused)
-    val auraPhase = if (playbackState.isPlaying && animationsLevel != "minimal") {
-        val transition = rememberInfiniteTransition(label = "lyricsAura")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (Math.PI * 2).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 11000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "lyricsAuraPhase"
-        ).value
-    } else {
-        0.6f
-    }
+    // Subtle living aura behind lyrics (coasts smoothly to rest when paused)
+    val auraPhase by rememberCoastingPhase(
+        isActive = playbackState.isPlaying,
+        periodMs = 11000,
+        initialValue = 0.6f,
+        maxValue = (Math.PI * 2).toFloat(),
+        accelMs = 420f,
+        decelMs = 760f,
+        animationsLevel = animationsLevel
+    )
 
     val safeScale = fontScale.coerceIn(0.84f, 1.25f)
     val alignMode = if (centerAligned) TextAlign.Center else TextAlign.Start
@@ -650,11 +649,25 @@ private fun LyricsEditorialScrollPane(
                 }
             }
         } else {
+            val lyricsFadeMask = remember {
+                Brush.verticalGradient(
+                    0.0f to Color.Transparent,
+                    0.10f to Color.Black,
+                    0.86f to Color.Black,
+                    1.0f to Color.Transparent
+                )
+            }
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(top = 56.dp, bottom = 92.dp, start = 4.dp, end = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = lyricsFadeMask, blendMode = BlendMode.DstIn)
+                    }
             ) {
                 itemsIndexed(
                     items = parsed.lines,
@@ -742,36 +755,6 @@ private fun LyricsEditorialScrollPane(
                     }
                 }
             }
-
-            // Soft top/bottom vignette fades so lines float effortlessly into the gradient
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .align(Alignment.TopCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                lerp(Color(0xFF0A1018), accentColor, 0.20f).copy(alpha = 0.85f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color(0xFF070A0F).copy(alpha = 0.88f)
-                            )
-                        )
-                    )
-            )
 
             // Sync-back pill when user scrolls away from active lyric line
             androidx.compose.animation.AnimatedVisibility(

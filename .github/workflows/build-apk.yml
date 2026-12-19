@@ -24,6 +24,7 @@ jobs:
   build-apk:
     name: Build & Test Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -43,13 +44,14 @@ jobs:
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
 
-      - name: Ensure Android 36.1 SDK & licenses
+      - name: Ensure Android 36 SDK, build-tools & licenses
         shell: bash
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
           export PATH="$SDK_DIR/cmdline-tools/latest/bin:$SDK_DIR/platform-tools:$PATH"
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-36.1" || sdkmanager "platform-tools" "platforms;android-36" || true
+          sdkmanager "platform-tools" "build-tools;36.0.0" "platforms;android-36.1" || \
+            sdkmanager "platform-tools" "build-tools;36.0.0" "platforms;android-36"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -71,7 +73,7 @@ jobs:
           fi
           if [ ! -s debug.keystore ] || ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
             rm -f debug.keystore
-            keytool -genkeypair -v \
+            keytool -genkeypair -noprompt \
               -keystore debug.keystore \
               -storepass android \
               -alias androiddebugkey \
@@ -89,7 +91,7 @@ jobs:
             touch .env
             grep -v '^SPOTIFY_CLIENT_ID=' .env > .env.tmp || true
             mv .env.tmp .env
-            printf "\nSPOTIFY_CLIENT_ID=%s\n" "$SPOTIFY_CLIENT_ID_SECRET" >> .env
+            printf '\nSPOTIFY_CLIENT_ID=%s\n' "$SPOTIFY_CLIENT_ID_SECRET" >> .env
           fi
 
       - name: Build Debug APK
@@ -135,7 +137,8 @@ jobs:
             else
               GRADLE_CMD="gradle"
             fi
-            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            trap 'rm -f my-upload-key.jks' EXIT
+            printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
             export KEYSTORE_PATH="${PWD}/my-upload-key.jks"
             $GRADLE_CMD :app:assembleRelease --no-daemon --stacktrace
             RELEASE_APK="$(find app/build/outputs/apk/release -maxdepth 2 -name '*.apk' | head -n 1)"

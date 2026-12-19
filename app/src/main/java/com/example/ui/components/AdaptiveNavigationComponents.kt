@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -27,8 +28,10 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,8 +59,8 @@ data class NavTabItem(
 )
 
 /**
- * Clean container wrapper for top-level tab routes; page-level slide/scale/fade transitions
- * are driven smoothly by NavHost without double transforms or 3D perspective distortion.
+ * Clean container wrapper for top-level tab routes; page-level slide/scale/fade and
+ * single-pass motion blur transitions are owned by NavHost to avoid double GPU blur.
  */
 @Composable
 fun TabPerspectiveTurnContainer(
@@ -66,12 +69,12 @@ fun TabPerspectiveTurnContainer(
     tabDirection: Int,
     transitionStyle: String,
     animationsLevel: String,
+    motionBlurEnabled: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    // Parameters retained for API compatibility while NavHost owns the full-screen transition.
     @Suppress("UNUSED_EXPRESSION")
-    tabIndex + activeTabIndex + tabDirection + transitionStyle.length + animationsLevel.length
+    tabIndex + activeTabIndex + tabDirection + transitionStyle.length + animationsLevel.length + if (motionBlurEnabled) 1 else 0
     Box(modifier = modifier.fillMaxSize()) {
         content()
     }
@@ -105,39 +108,49 @@ fun FloatingPixelNavPill(
     val innerShape = RoundedCornerShape((cornerRadius - 4.dp).coerceAtLeast(10.dp))
 
     val selectedIndex = items.indexOfFirst { it.qualifiedName == currentRoute }.coerceAtLeast(0)
+    var lastSelectedIndex by remember { mutableIntStateOf(selectedIndex) }
+    val movingRight = selectedIndex >= lastSelectedIndex
+    androidx.compose.runtime.SideEffect {
+        if (selectedIndex != lastSelectedIndex) {
+            lastSelectedIndex = selectedIndex
+        }
+    }
     val slotBounds = remember { mutableStateMapOf<Int, Pair<Int, Int>>() }
     val activeSlot = slotBounds[selectedIndex]
-    val targetIndicatorXPx = (activeSlot?.first ?: 0).toFloat()
-    val targetIndicatorW = with(density) { (activeSlot?.second ?: 0).toDp() }
+    val targetLeftPx = (activeSlot?.first ?: 0).toFloat()
+    val targetRightPx = targetLeftPx + (activeSlot?.second ?: 0).toFloat()
 
-    val animIndicatorXPx by animateFloatAsState(
-        targetValue = targetIndicatorXPx,
-        animationSpec = if (animationsLevel == "minimal") {
-            tween(85)
-        } else {
-            spring(
-                dampingRatio = 0.80f,
-                stiffness = 660f
-            )
-        },
-        label = "navPillIndicatorXPx"
+    // Asymmetric springs create a liquid iOS-style stretch-and-glide capsule motion
+    val leftSpring = if (animationsLevel == "minimal") {
+        tween<Float>(85)
+    } else if (!movingRight) {
+        spring(dampingRatio = 0.78f, stiffness = 480f)
+    } else {
+        spring(dampingRatio = 0.80f, stiffness = 260f)
+    }
+    val rightSpring = if (animationsLevel == "minimal") {
+        tween<Float>(85)
+    } else if (movingRight) {
+        spring(dampingRatio = 0.78f, stiffness = 480f)
+    } else {
+        spring(dampingRatio = 0.80f, stiffness = 260f)
+    }
+
+    val animLeftPx by animateFloatAsState(
+        targetValue = targetLeftPx,
+        animationSpec = leftSpring,
+        label = "navPillIndicatorLeft"
     )
-    val animIndicatorW by animateDpAsState(
-        targetValue = targetIndicatorW,
-        animationSpec = if (animationsLevel == "minimal") {
-            tween(85)
-        } else {
-            spring(
-                dampingRatio = 0.82f,
-                stiffness = 660f
-            )
-        },
-        label = "navPillIndicatorW"
+    val animRightPx by animateFloatAsState(
+        targetValue = targetRightPx,
+        animationSpec = rightSpring,
+        label = "navPillIndicatorRight"
     )
 
-    val pillHeight = if (compact) 44.dp else 50.dp
-
-    val pillBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+    val pillHeight = if (compact) 46.dp else 52.dp
+    val pillBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.34f)
+    val indicatorFill = com.example.ui.theme.AccentBlueContainerDark
+    val indicatorSheen = com.example.ui.theme.AccentBlueButtonDark.copy(alpha = 0.30f)
 
     Surface(
         shape = pillShape,
@@ -171,16 +184,18 @@ fun FloatingPixelNavPill(
         Box(
             modifier = Modifier.padding(horizontal = 6.dp, vertical = if (compact) 4.dp else 5.dp)
         ) {
-            if (activeSlot != null && animIndicatorW > 0.dp) {
+            if (activeSlot != null && animRightPx > animLeftPx + 1f) {
+                val liveW = with(density) { (animRightPx - animLeftPx).coerceAtLeast(0f).toDp() }
                 Box(
                     modifier = Modifier
                         .graphicsLayer {
-                            translationX = animIndicatorXPx
+                            translationX = animLeftPx
                         }
-                        .width(animIndicatorW)
+                        .width(liveW)
                         .height(pillHeight)
                         .clip(innerShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .background(indicatorFill)
+                        .border(0.75.dp, indicatorSheen, innerShape)
                 )
             }
 
@@ -193,15 +208,15 @@ fun FloatingPixelNavPill(
                     val interactionSource = remember { MutableInteractionSource() }
                     val tintColor by animateColorAsState(
                         targetValue = if (selected) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
+                            com.example.ui.theme.AccentBlueOnContainerDark
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        animationSpec = tween(120),
+                        animationSpec = tween(160),
                         label = "pillTabTint"
                     )
                     val itemHighlightFallback = if (activeSlot == null && selected) {
-                        MaterialTheme.colorScheme.secondaryContainer
+                        com.example.ui.theme.AccentBlueContainerDark
                     } else {
                         Color.Transparent
                     }

@@ -221,6 +221,8 @@ import com.example.ui.theme.BadgeTealFg
 import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
 import com.example.ui.theme.VolnaMotion
+import com.example.ui.theme.rememberTransitionMotionBlurPx
+import com.example.ui.theme.volnaMotionBlur
 import com.example.ui.theme.volnaStaggeredReveal
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -298,7 +300,10 @@ data class AppearanceSettingsActions(
     val onToggleLiquidGlass: (Boolean) -> Unit = {},
     val onToggleHideNavTabs: (Boolean) -> Unit = {},
     val onSaveCustomAccentHex: (String) -> Unit = {},
-    val onToggleClassicTrackMenu: (Boolean) -> Unit = {}
+    val onToggleClassicTrackMenu: (Boolean) -> Unit = {},
+    val onSelectAnimationSpeedScale: (Float) -> Unit = {},
+    val onToggleHomeAmbientSpin: (Boolean) -> Unit = {},
+    val onTogglePlayPauseWave: (Boolean) -> Unit = {}
 )
 
 @Immutable
@@ -320,7 +325,8 @@ data class PlaybackSettingsActions(
     val onToggleDownloadSyncedLyrics: (Boolean) -> Unit = {},
     val onToggleAutoDownloadLiked: (Boolean) -> Unit = {},
     val onToggleMasterClarity: (Boolean) -> Unit = {},
-    val onToggleStopOnSwipeAway: (Boolean) -> Unit = {}
+    val onToggleStopOnSwipeAway: (Boolean) -> Unit = {},
+    val onToggleRestartOnPreviousAfter3s: (Boolean) -> Unit = {}
 )
 
 @Immutable
@@ -333,7 +339,9 @@ data class BehaviorSettingsActions(
     val onToggleDrivingMode: (Boolean) -> Unit,
     val onToggleKeepScreenOn: (Boolean) -> Unit,
     val onToggleShakeToSkip: (Boolean) -> Unit,
-    val onToggleSwipeCoverToSkip: (Boolean) -> Unit
+    val onToggleSwipeCoverToSkip: (Boolean) -> Unit,
+    val onToggleMiniPlayerDoubleTapLike: (Boolean) -> Unit = {},
+    val onToggleTrackSwipeActions: (Boolean) -> Unit = {}
 )
 
 @Immutable
@@ -684,6 +692,13 @@ fun SettingsScreen(
                             .fillMaxHeight()
                             .padding(bottom = safeBottomOverlayPadding + 14.dp)
                     ) {
+                        val detailPaneBlurPx by rememberTransitionMotionBlurPx(
+                            triggerKey = activeCat.category,
+                            enabled = settings.motionBlurEnabled,
+                            animationsLevel = settings.animationsLevel,
+                            peakDp = 3.4.dp,
+                            durationMs = 190
+                        )
                         AnimatedContent(
                             targetState = activeCat.category,
                             transitionSpec = {
@@ -693,7 +708,8 @@ fun SettingsScreen(
                                     animationsLevel = settings.animationsLevel
                                 )
                             },
-                            label = "settingsMasterDetailPane"
+                            label = "settingsMasterDetailPane",
+                            modifier = Modifier.volnaMotionBlur(detailPaneBlurPx, detailPaneBlurPx * 0.25f)
                         ) { category ->
                             SettingsDetailPane(
                                 category = category,
@@ -714,6 +730,13 @@ fun SettingsScreen(
                     }
                 }
             } else {
+                val compactSettingsBlurPx by rememberTransitionMotionBlurPx(
+                    triggerKey = compactOpenedCategoryId,
+                    enabled = settings.motionBlurEnabled,
+                    animationsLevel = settings.animationsLevel,
+                    peakDp = 3.8.dp,
+                    durationMs = 200
+                )
                 AnimatedContent(
                     targetState = compactOpenedCategoryId,
                     transitionSpec = {
@@ -724,7 +747,9 @@ fun SettingsScreen(
                         )
                     },
                     label = "compactSettingsNav",
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .volnaMotionBlur(compactSettingsBlurPx, compactSettingsBlurPx * 0.28f)
                 ) { openedId ->
                     if (openedId == null) {
                         LazyColumn(
@@ -1699,8 +1724,8 @@ private fun LazyListScope.appearanceSettingsItems(
         PixelSwitchRow(
             icon = Icons.Filled.FontDownload,
             title = if (strings.isEnglish) "Custom typography" else "Фирменные шрифты",
-            subtitle = if (strings.isEnglish) "Manrope headings and Inter interface text"
-            else "Manrope для заголовков и Inter для интерфейса",
+            subtitle = if (strings.isEnglish) "Rubik headings and Manrope interface text"
+            else "Rubik для заголовков и Manrope для интерфейса",
             checked = settings.useCustomFontEnabled,
             onCheckedChange = actions.onToggleUseCustomFont,
             shape = pixelGroupShape(4, 9),
@@ -1756,7 +1781,7 @@ private fun LazyListScope.appearanceSettingsItems(
 
     item(key = "sec_nav_layout") { PixelSectionHeader(strings.settingsSecNavigation) }
     item(key = "nav_preview") {
-        PixelGroupCard(shape = pixelGroupShape(0, 12)) {
+        PixelGroupCard(shape = pixelGroupShape(0, 15)) {
             NavBarMiniPreview(
                 style = settings.navBarStyle,
                 compact = settings.navBarCompact,
@@ -1774,7 +1799,7 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.navBarStyle,
             options = navStyleOptions,
             onSelect = actions.onSelectNavBarStyle,
-            shape = pixelGroupShape(1, 12)
+            shape = pixelGroupShape(1, 15)
         )
     }
     item(key = "nav_bar_compact") {
@@ -1784,7 +1809,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsNavBarCompactSub,
             checked = settings.navBarCompact,
             onCheckedChange = actions.onToggleNavBarCompact,
-            shape = pixelGroupShape(2, 12)
+            shape = pixelGroupShape(2, 15)
         )
     }
     item(key = "nav_bar_radius") {
@@ -1795,7 +1820,7 @@ private fun LazyListScope.appearanceSettingsItems(
             value = settings.navBarCornerRadiusDp,
             onValueChange = actions.onNavBarCornerRadiusChange,
             valueRange = 12f..34f,
-            shape = pixelGroupShape(3, 12)
+            shape = pixelGroupShape(3, 15)
         )
     }
     item(key = "nav_transition") {
@@ -1806,7 +1831,7 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.navTransitionStyle,
             options = navTransitionOptions,
             onSelect = actions.onSelectNavTransitionStyle,
-            shape = pixelGroupShape(4, 12)
+            shape = pixelGroupShape(4, 15)
         )
     }
     item(key = "motion_blur_enabled") {
@@ -1816,7 +1841,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsMotionBlurSub,
             checked = settings.motionBlurEnabled,
             onCheckedChange = actions.onToggleMotionBlur,
-            shape = pixelGroupShape(5, 12),
+            shape = pixelGroupShape(5, 15),
             testTag = "settings_motion_blur_switch"
         )
     }
@@ -1827,7 +1852,39 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.animationsLevel,
             options = animOptions,
             onSelect = actions.onSelectAnimationsLevel,
-            shape = pixelGroupShape(6, 12)
+            shape = pixelGroupShape(6, 15)
+        )
+    }
+    item(key = "animation_speed_scale") {
+        val speedOptions = remember(strings.isEnglish) {
+            if (strings.isEnglish) {
+                listOf(0.75f to "Snappy", 1.0f to "Normal", 1.3f to "Smooth")
+            } else {
+                listOf(0.75f to "Быстро", 1.0f to "Обычная", 1.3f to "Плавно")
+            }
+        }
+        val closestSpeed = remember(settings.animationSpeedScale) {
+            speedOptions.minByOrNull { kotlin.math.abs(it.first - settings.animationSpeedScale) }?.first ?: 1.0f
+        }
+        PixelChoicePickerRow(
+            icon = Icons.Filled.Speed,
+            title = if (strings.isEnglish) "Animation speed" else "Скорость анимаций",
+            subtitle = if (strings.isEnglish) "Adjust screen and tab transition pacing" else "Темп переходов между экранами и вкладками",
+            selected = closestSpeed,
+            options = speedOptions,
+            onSelect = actions.onSelectAnimationSpeedScale,
+            shape = pixelGroupShape(7, 15)
+        )
+    }
+    item(key = "home_ambient_spin") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Refresh,
+            title = if (strings.isEnglish) "Spinning Home emblems" else "Вращение фигур на главной",
+            subtitle = if (strings.isEnglish) "Keep Liked, Radio, Discover, and Offline gently rotating" else "Плавное вращение кнопок «Любимые», «Радио», «Новинки» и «Офлайн»",
+            checked = settings.homeAmbientSpinEnabled,
+            onCheckedChange = actions.onToggleHomeAmbientSpin,
+            shape = pixelGroupShape(8, 15),
+            testTag = "settings_home_ambient_spin_switch"
         )
     }
     item(key = "staggered_list_anim") {
@@ -1837,7 +1894,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsStaggeredAnimSub,
             checked = settings.staggeredListAnimations,
             onCheckedChange = actions.onToggleStaggeredListAnimations,
-            shape = pixelGroupShape(7, 12),
+            shape = pixelGroupShape(9, 15),
             testTag = "settings_staggered_anim_switch"
         )
     }
@@ -1848,7 +1905,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsShowBetaBadgeSub,
             checked = settings.showBetaBadgeOnHome,
             onCheckedChange = actions.onToggleShowBetaBadgeOnHome,
-            shape = pixelGroupShape(8, 12),
+            shape = pixelGroupShape(10, 15),
             testTag = "settings_show_beta_badge_switch"
         )
     }
@@ -1859,7 +1916,7 @@ private fun LazyListScope.appearanceSettingsItems(
             selected = settings.defaultStartTab,
             options = startTabOptions,
             onSelect = actions.onSelectDefaultStartTab,
-            shape = pixelGroupShape(9, 12)
+            shape = pixelGroupShape(11, 15)
         )
     }
     item(key = "library_grid_folders") {
@@ -1869,7 +1926,18 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsLibraryGridFoldersSub,
             checked = settings.libraryGridFolders,
             onCheckedChange = actions.onToggleLibraryGridFolders,
-            shape = pixelGroupShape(10, 12)
+            shape = pixelGroupShape(12, 15)
+        )
+    }
+    item(key = "play_pause_wave") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Waves,
+            title = if (strings.isEnglish) "Play/Pause wave pulse" else "Волна при Play/Pause",
+            subtitle = if (strings.isEnglish) "Expanding luminous ring and soft artwork pulse on toggle" else "Расширяющееся световое кольцо и пульсация обложки в плеере",
+            checked = settings.playPauseWaveEnabled,
+            onCheckedChange = actions.onTogglePlayPauseWave,
+            shape = pixelGroupShape(13, 15),
+            testTag = "settings_play_pause_wave_switch"
         )
     }
     item(key = "show_scrollbar") {
@@ -1879,7 +1947,7 @@ private fun LazyListScope.appearanceSettingsItems(
             subtitle = strings.settingsShowScrollbarSub,
             checked = settings.showScrollbar,
             onCheckedChange = actions.onToggleShowScrollbar,
-            shape = pixelGroupShape(11, 12)
+            shape = pixelGroupShape(14, 15)
         )
     }
 
@@ -2335,7 +2403,7 @@ private fun AccentPaletteSwatchStrip(
             ) {
                 rowItems.forEach { (key, label) ->
                     val swatchPair = when (key) {
-                        "slate" -> Color(0xFFC8D2DC) to Color(0xFF2B3540)
+                        "slate" -> Color(0xFFD6DAE0) to Color(0xFF2E333B)
                         "teal" -> Color(0xFF7ED8C2) to Color(0xFF006B58)
                         "ocean" -> Color(0xFF8FCBFF) to Color(0xFF0D4A73)
                         "emerald" -> Color(0xFF8FD5B1) to Color(0xFF154E36)
@@ -2824,7 +2892,7 @@ private fun WidgetMiniPreviewCard(
                     modifier = Modifier.size(44.dp)
                 )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Волна Hi-Res", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = titleColor, maxLines = 1)
+                    Text("Volna Hi-Res", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = titleColor, maxLines = 1)
                     Text(strings.sectionQuickMixes, style = MaterialTheme.typography.labelSmall, color = subColor, maxLines = 1)
                 }
                 Icon(Icons.Filled.SkipPrevious, contentDescription = null, tint = titleColor.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
@@ -2954,7 +3022,18 @@ private fun LazyListScope.playbackSettingsItems(
             subtitle = strings.settingsPersistShuffleSub,
             checked = settings.persistShuffleEnabled,
             onCheckedChange = actions.onTogglePersistShuffle,
-            shape = pixelGroupShape(0, 6)
+            shape = pixelGroupShape(0, 7)
+        )
+    }
+    item(key = "restart_on_previous") {
+        PixelSwitchRow(
+            icon = Icons.Filled.History,
+            title = if (strings.isEnglish) "Previous restarts track after 3s" else "«Назад» сначала в начало трека",
+            subtitle = if (strings.isEnglish) "Off: always jump directly to the previous track" else "Выкл.: сразу переключать на предыдущий трек",
+            checked = settings.restartOnPreviousAfter3s,
+            onCheckedChange = actions.onToggleRestartOnPreviousAfter3s,
+            shape = pixelGroupShape(1, 7),
+            testTag = "settings_restart_on_previous_switch"
         )
     }
     item(key = "queue_history") {
@@ -2964,7 +3043,7 @@ private fun LazyListScope.playbackSettingsItems(
             subtitle = strings.settingsQueueHistorySub,
             checked = settings.showQueueHistory,
             onCheckedChange = actions.onToggleShowQueueHistory,
-            shape = pixelGroupShape(1, 6)
+            shape = pixelGroupShape(2, 7)
         )
     }
     item(key = "sleep_fade_out") {
@@ -2974,7 +3053,7 @@ private fun LazyListScope.playbackSettingsItems(
             subtitle = strings.sleepTimerFadeOutSub,
             checked = settings.sleepTimerFadeOut,
             onCheckedChange = actions.onToggleSleepTimerFadeOut,
-            shape = pixelGroupShape(2, 6)
+            shape = pixelGroupShape(3, 7)
         )
     }
     item(key = "keep_playing_task") {
@@ -2984,7 +3063,7 @@ private fun LazyListScope.playbackSettingsItems(
             subtitle = strings.settingsKeepPlayingTaskSub,
             checked = settings.keepPlayingOnTaskRemove,
             onCheckedChange = actions.onToggleKeepPlayingOnTaskRemove,
-            shape = pixelGroupShape(3, 6),
+            shape = pixelGroupShape(4, 7),
             testTag = "settings_keep_playing_task_switch"
         )
     }
@@ -2995,12 +3074,12 @@ private fun LazyListScope.playbackSettingsItems(
             subtitle = strings.settingsResumeBtReconnectSub,
             checked = settings.resumeOnHeadphonesReconnect,
             onCheckedChange = actions.onToggleResumeOnHeadphonesReconnect,
-            shape = pixelGroupShape(4, 6)
+            shape = pixelGroupShape(5, 7)
         )
     }
     item(key = "battery_opt") {
         val context = LocalContext.current
-        PixelGroupCard(shape = pixelGroupShape(5, 6)) {
+        PixelGroupCard(shape = pixelGroupShape(6, 7)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Filled.BatteryChargingFull, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
@@ -3152,8 +3231,30 @@ private fun LazyListScope.behaviorSettingsItems(
             subtitle = strings.settingsMiniGesturesSub,
             checked = settings.miniPlayerGesturesEnabled,
             onCheckedChange = actions.onToggleMiniPlayerGestures,
-            shape = pixelGroupShape(0, 9),
+            shape = pixelGroupShape(0, 11),
             testTag = "settings_mini_gestures_switch"
+        )
+    }
+    item(key = "mini_double_tap_like") {
+        PixelSwitchRow(
+            icon = Icons.Filled.TouchApp,
+            title = if (strings.isEnglish) "Double-tap mini-player to like" else "Двойной тап по мини-плееру — лайк",
+            subtitle = if (strings.isEnglish) "Quickly favorite the active track right from the mini-player" else "Быстро добавлять текущий трек в «Любимые» двойным нажатием",
+            checked = settings.miniPlayerDoubleTapLike,
+            onCheckedChange = actions.onToggleMiniPlayerDoubleTapLike,
+            shape = pixelGroupShape(1, 11),
+            testTag = "settings_mini_double_tap_like_switch"
+        )
+    }
+    item(key = "track_swipe_actions") {
+        PixelSwitchRow(
+            icon = Icons.Filled.Swipe,
+            title = if (strings.isEnglish) "Swipe actions on track rows" else "Свайпы по трекам в списках",
+            subtitle = if (strings.isEnglish) "Swipe left to like, right to play next with elastic snap" else "Свайп влево — в «Любимые», вправо — сыграть следующим",
+            checked = settings.trackSwipeActionsEnabled,
+            onCheckedChange = actions.onToggleTrackSwipeActions,
+            shape = pixelGroupShape(2, 11),
+            testTag = "settings_track_swipe_actions_switch"
         )
     }
     item(key = "swipe_cover_skip") {
@@ -3163,7 +3264,7 @@ private fun LazyListScope.behaviorSettingsItems(
             subtitle = strings.settingsSwipeCoverSkipSub,
             checked = settings.swipeCoverToSkipEnabled,
             onCheckedChange = actions.onToggleSwipeCoverToSkip,
-            shape = pixelGroupShape(1, 9),
+            shape = pixelGroupShape(3, 11),
             testTag = "settings_swipe_cover_skip_switch"
         )
     }
@@ -3174,7 +3275,7 @@ private fun LazyListScope.behaviorSettingsItems(
             subtitle = strings.settingsShakeToSkipSub,
             checked = settings.shakeToSkipEnabled,
             onCheckedChange = actions.onToggleShakeToSkip,
-            shape = pixelGroupShape(2, 9),
+            shape = pixelGroupShape(4, 11),
             testTag = "settings_shake_skip_switch"
         )
     }
@@ -3185,7 +3286,7 @@ private fun LazyListScope.behaviorSettingsItems(
             subtitle = strings.settingsKeepScreenOnSub,
             checked = settings.keepScreenOnInPlayer,
             onCheckedChange = actions.onToggleKeepScreenOn,
-            shape = pixelGroupShape(3, 9),
+            shape = pixelGroupShape(5, 11),
             testTag = "settings_keep_screen_on_switch"
         )
     }
@@ -3196,7 +3297,7 @@ private fun LazyListScope.behaviorSettingsItems(
             subtitle = strings.settingsBackGestureFoldersSub,
             checked = settings.backGestureNavigatesFolders,
             onCheckedChange = actions.onToggleBackGestureFolders,
-            shape = pixelGroupShape(4, 9)
+            shape = pixelGroupShape(6, 11)
         )
     }
     item(key = "tap_bg_dismiss") {
@@ -3206,7 +3307,7 @@ private fun LazyListScope.behaviorSettingsItems(
             subtitle = strings.settingsTapBgDismissSub,
             checked = settings.tapBackgroundDismissesPlayer,
             onCheckedChange = actions.onToggleTapBgDismissPlayer,
-            shape = pixelGroupShape(5, 9)
+            shape = pixelGroupShape(7, 11)
         )
     }
     item(key = "haptics") {
@@ -3216,7 +3317,7 @@ private fun LazyListScope.behaviorSettingsItems(
             subtitle = strings.settingsHapticsSub,
             checked = settings.hapticsEnabled,
             onCheckedChange = actions.onToggleHaptics,
-            shape = pixelGroupShape(6, 9),
+            shape = pixelGroupShape(8, 11),
             testTag = "settings_haptics_switch"
         )
     }
@@ -3227,7 +3328,7 @@ private fun LazyListScope.behaviorSettingsItems(
             subtitle = strings.autoPlayBtSub,
             checked = settings.autoPlayOnBluetooth,
             onCheckedChange = actions.onToggleAutoPlayBt,
-            shape = pixelGroupShape(7, 9),
+            shape = pixelGroupShape(9, 11),
             testTag = "settings_bt_autoplay_switch"
         )
     }
@@ -3238,7 +3339,7 @@ private fun LazyListScope.behaviorSettingsItems(
             subtitle = strings.drivingModeSub,
             checked = settings.drivingModeEnabled,
             onCheckedChange = actions.onToggleDrivingMode,
-            shape = pixelGroupShape(8, 9),
+            shape = pixelGroupShape(10, 11),
             testTag = "settings_driving_mode_switch"
         )
     }

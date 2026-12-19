@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -77,7 +78,6 @@ import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.model.SpotifyAuthState
-import com.example.ui.components.AnimatedMorphingShapeRibbon
 import com.example.ui.components.ExpressiveLivingBackdropShapes
 import com.example.ui.components.ExpressiveShapeIconButton
 import com.example.ui.components.LocalSubScreenBottomPadding
@@ -127,6 +127,8 @@ fun AccountProfileScreen(
     onSaveProfileName: (String) -> Unit = {},
     onPickProfileAvatar: () -> Unit = {},
     onClearProfileAvatar: () -> Unit = {},
+    hideBundledDemoTracks: Boolean = false,
+    onToggleHideDemoTracks: (Boolean) -> Unit = {},
     animationsLevel: String = "expressive",
     staggeredAnimations: Boolean = true
 ) {
@@ -354,12 +356,6 @@ fun AccountProfileScreen(
                             modifier = Modifier.testTag("profile_edit_button")
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    AnimatedMorphingShapeRibbon(
-                        isAnimated = !isMinimalAnim,
-                        itemSize = 22.dp,
-                        interactive = true
-                    )
                 }
             }
 
@@ -416,9 +412,9 @@ fun AccountProfileScreen(
                     icon = Icons.Filled.Settings,
                     title = strings.menuSettings,
                     subtitle = strings.menuSettingsSub,
-                    badgeColor = MaterialTheme.colorScheme.primaryContainer,
-                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shape = pixelGroupShape(0, 3),
+                    badgeColor = com.example.ui.theme.AccentBlueContainerDark,
+                    iconTint = com.example.ui.theme.AccentBlueButtonDark,
+                    shape = pixelGroupShape(0, 4),
                     onClick = onOpenSettings,
                     modifier = Modifier.testTag("account_menu_settings_row")
                 )
@@ -430,7 +426,7 @@ fun AccountProfileScreen(
                     subtitle = strings.menuEqualizerSub,
                     badgeColor = MaterialTheme.colorScheme.tertiaryContainer,
                     iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    shape = pixelGroupShape(1, 3),
+                    shape = pixelGroupShape(1, 4),
                     onClick = onOpenEqualizer,
                     modifier = Modifier.testTag("account_menu_eq_row")
                 )
@@ -444,8 +440,21 @@ fun AccountProfileScreen(
                     onCheckedChange = onToggleOfflineOnly,
                     badgeColor = MaterialTheme.colorScheme.secondaryContainer,
                     iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    shape = pixelGroupShape(2, 3),
+                    shape = pixelGroupShape(2, 4),
                     switchTestTag = "account_menu_offline_switch"
+                )
+            }
+            item(key = "row_hide_demo") {
+                PixelGroupedSwitchRow(
+                    icon = Icons.Filled.VisibilityOff,
+                    title = strings.settingsHideDemoTitle,
+                    subtitle = strings.settingsHideDemoSub,
+                    checked = hideBundledDemoTracks,
+                    onCheckedChange = onToggleHideDemoTracks,
+                    badgeColor = MaterialTheme.colorScheme.secondaryContainer,
+                    iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = pixelGroupShape(3, 4),
+                    switchTestTag = "profile_hide_demo_switch"
                 )
             }
 
@@ -482,8 +491,8 @@ fun AccountProfileScreen(
                         icon = Icons.Filled.CloudDone,
                         title = strings.menuSpotifyConnect,
                         subtitle = if (authState.isClientIdConfigured) "OAuth 2.0 PKCE" else strings.settingsCustomClientIdSub,
-                        badgeColor = MaterialTheme.colorScheme.primaryContainer,
-                        iconTint = MaterialTheme.colorScheme.primary,
+                        badgeColor = com.example.ui.theme.AccentBlueContainerDark,
+                        iconTint = com.example.ui.theme.AccentBlueButtonDark,
                         shape = pixelGroupShape(0, sourceRowCount),
                         onClick = {
                             if (authState.isClientIdConfigured) {

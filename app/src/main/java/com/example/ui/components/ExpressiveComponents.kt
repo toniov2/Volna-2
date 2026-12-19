@@ -1,8 +1,13 @@
 package com.example.ui.components
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -23,8 +28,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -460,6 +468,7 @@ fun TrackArtwork(
             .memoryCachePolicy(CachePolicy.ENABLED)
             .diskCachePolicy(CachePolicy.ENABLED)
             .networkCachePolicy(CachePolicy.ENABLED)
+            .crossfade(false)
             .allowHardware(true)
             .apply {
                 if (maxDecodeSizePx > 0) {
@@ -942,7 +951,7 @@ fun <T> ExpressiveFilterGroup(
 
     LazyRow(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
         verticalAlignment = Alignment.CenterVertically,
         contentPadding = contentPadding
     ) {
@@ -952,12 +961,12 @@ fun <T> ExpressiveFilterGroup(
             val isPressed by interactionSource.collectIsPressedAsState()
 
             val buttonScaleXState = animateFloatAsState(
-                targetValue = if (isPressed) 1.08f else if (isSelected) 1.03f else 1f,
+                targetValue = if (isPressed) 1.04f else 1f,
                 animationSpec = VolnaMotion.ButtonScaleSpring,
                 label = "filterScaleX"
             )
             val buttonScaleYState = animateFloatAsState(
-                targetValue = if (isPressed) 0.94f else if (isSelected) 1.03f else 1f,
+                targetValue = if (isPressed) 0.96f else 1f,
                 animationSpec = VolnaMotion.ButtonScaleSpring,
                 label = "filterScaleY"
             )
@@ -973,38 +982,40 @@ fun <T> ExpressiveFilterGroup(
             }
             val filterCorner = rememberMorphCornerDp(
                 interactionSource = interactionSource,
-                idleCorner = 15.dp,
-                pressedCorner = 9.dp,
+                idleCorner = 14.dp,
+                pressedCorner = 10.dp,
                 selected = isSelected,
-                selectedCorner = 22.dp,
+                selectedCorner = 21.dp,
                 label = "filterCorner_$index"
             )
             val pillDotProgressState = animateFloatAsState(
-                targetValue = if (isSelected || isPressed) 1f else 0f,
+                targetValue = if (isSelected) 1f else 0f,
                 animationSpec = VolnaMotion.MorphShapeSpring,
                 label = "filterDotMorph"
             )
             val pillDotRotState = animateFloatAsState(
-                targetValue = if (isSelected) 18f else if (isPressed) 45f else 0f,
+                targetValue = if (isSelected) 18f else 0f,
                 animationSpec = VolnaMotion.IconTiltSpring,
                 label = "filterDotRot"
             )
             val dotBuffer = remember { MorphPathBuffer() }
+            val selectedBg = com.example.ui.theme.AccentBlueContainerDark
+            val selectedFg = com.example.ui.theme.AccentBlueOnContainerDark
             val bgColor by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                targetValue = if (isSelected) selectedBg
                 else MaterialTheme.colorScheme.surfaceContainerHigh,
-                animationSpec = tween(120),
+                animationSpec = tween(180),
                 label = "filterBg"
             )
             val fgColor by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
+                targetValue = if (isSelected) selectedFg
                 else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = tween(120),
+                animationSpec = tween(180),
                 label = "filterFg"
             )
-            val dotAccentColor = MaterialTheme.colorScheme.primary
+            val dotAccentColor = com.example.ui.theme.AccentBlueButtonDark
             val borderStroke = if (isSelected) {
-                BorderStroke(1.1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f))
+                BorderStroke(1.dp, com.example.ui.theme.AccentBlueButtonDark.copy(alpha = 0.45f))
             } else null
 
             Surface(
@@ -1018,7 +1029,7 @@ fun <T> ExpressiveFilterGroup(
                 contentColor = fgColor,
                 border = borderStroke,
                 modifier = Modifier
-                    .height(42.dp)
+                    .height(40.dp)
                     .graphicsLayer {
                         scaleX = buttonScaleXState.value
                         scaleY = buttonScaleYState.value
@@ -1028,27 +1039,34 @@ fun <T> ExpressiveFilterGroup(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
-                    if (isSelected || isPressed) {
-                        Canvas(modifier = Modifier.size(10.dp)) {
-                            val p = dotBuffer.build(
-                                morph = pillMorph,
-                                progress = pillDotProgressState.value,
-                                width = size.width,
-                                height = size.height,
-                                rotationDegrees = pillDotRotState.value
-                            )
-                            drawPath(path = p, color = dotAccentColor)
+                    AnimatedVisibility(
+                        visible = isSelected,
+                        enter = expandHorizontally(tween(180)) + fadeIn(tween(160)),
+                        exit = shrinkHorizontally(tween(140)) + fadeOut(tween(110))
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Canvas(modifier = Modifier.size(9.dp)) {
+                                val p = dotBuffer.build(
+                                    morph = pillMorph,
+                                    progress = pillDotProgressState.value,
+                                    width = size.width,
+                                    height = size.height,
+                                    rotationDegrees = pillDotRotState.value
+                                )
+                                drawPath(path = p, color = dotAccentColor)
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
                         }
                     }
                     Text(
                         text = title,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         color = fgColor,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -1068,8 +1086,8 @@ fun PlayPauseMorphIcon(
     val morphT by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
         animationSpec = spring(
-            dampingRatio = 0.64f,
-            stiffness = 640f
+            dampingRatio = 0.62f,
+            stiffness = 280f
         ),
         label = "playPauseMorph"
     )
@@ -2163,10 +2181,11 @@ fun TrackListRow(
     val scope = rememberCoroutineScope()
     var menuExpanded by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
-    val swipeOffset = remember { Animatable(0f) }
-    val maxSwipePx = remember(density) { with(density) { 96.dp.toPx() } }
-    val triggerThresholdPx = remember(density) { with(density) { 58.dp.toPx() } }
-    var thresholdHapticFired by remember { mutableStateOf(false) }
+    val swipeEnabled = LocalTrackSwipeEnabled.current
+    val swipeOffset = remember(track.id) { Animatable(0f) }
+    val maxSwipePx = remember(density) { with(density) { 108.dp.toPx() } }
+    val triggerThresholdPx = remember(density) { with(density) { 64.dp.toPx() } }
+    var thresholdHapticFired by remember(track.id) { mutableStateOf(false) }
 
     val rowBg = when {
         selectionMode && isSelected -> MaterialTheme.colorScheme.tertiaryContainer
@@ -2184,72 +2203,106 @@ fun TrackListRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    var isSwipingRow by remember { mutableStateOf(false) }
-    var dragSwipeX by remember { mutableFloatStateOf(0f) }
+    var isSwipingRow by remember(track.id) { mutableStateOf(false) }
+    var dragSwipeX by remember(track.id) { mutableFloatStateOf(0f) }
+    LaunchedEffect(track.id, selectionMode, swipeEnabled) {
+        if (selectionMode || !swipeEnabled) {
+            isSwipingRow = false
+            dragSwipeX = 0f
+            swipeOffset.snapTo(0f)
+        }
+    }
     val currentSwipeX = if (isSwipingRow) dragSwipeX else swipeOffset.value
 
     val subtitleText = remember(track.artist, track.durationMs) {
         "${track.artist} • ${formatDuration(track.durationMs)}"
     }
 
-    val swipeModifier = if (!selectionMode) {
-        Modifier.pointerInput(track.id, onAddToQueueNextClick, onLikeClick) {
-            detectHorizontalDragGestures(
-                onDragStart = {
-                    thresholdHapticFired = false
-                    dragSwipeX = 0f
-                    isSwipingRow = true
-                },
-                onHorizontalDrag = { change, dragAmount ->
-                    val allowRight = onAddToQueueNextClick != null
-                    val minBound = -maxSwipePx
-                    val maxBound = if (allowRight) maxSwipePx else 0f
-                    val next = (dragSwipeX + dragAmount).coerceIn(minBound, maxBound)
-                    dragSwipeX = next
-                    if (abs(next) > 2f) {
+    val swipeModifier = if (!selectionMode && swipeEnabled) {
+        Modifier.pointerInput(track.id, onAddToQueueNextClick, onLikeClick, triggerThresholdPx, maxSwipePx) {
+            val touchSlop = viewConfiguration.touchSlop
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val pointerId = down.id
+                var rawDx = 0f
+                var rawDy = 0f
+                var lockedHorizontal = false
+                thresholdHapticFired = false
+
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                    if (!change.pressed) break
+                    val delta = change.positionChange()
+                    if (!lockedHorizontal) {
+                        rawDx += delta.x
+                        rawDy += delta.y
+                        val absX = abs(rawDx)
+                        val absY = abs(rawDy)
+                        // Yield immediately to vertical LazyColumn scroll
+                        if (absY > touchSlop * 0.75f && absY >= absX * 0.72f) {
+                            return@awaitEachGesture
+                        }
+                        if (absX > touchSlop * 1.15f && absX > absY * 1.45f) {
+                            val allowRight = onAddToQueueNextClick != null
+                            if (rawDx > 0f && !allowRight) return@awaitEachGesture
+                            lockedHorizontal = true
+                            isSwipingRow = true
+                            scope.launch { swipeOffset.stop() }
+                            change.consume()
+                        }
+                    } else {
+                        rawDx += delta.x
+                        val allowRight = onAddToQueueNextClick != null
+                        val clampedRaw = if (allowRight) rawDx else rawDx.coerceAtMost(0f)
+                        // Smooth elastic rubber-band resistance past trigger threshold
+                        val absRaw = abs(clampedRaw)
+                        val damped = if (absRaw <= triggerThresholdPx) {
+                            clampedRaw
+                        } else {
+                            val extra = absRaw - triggerThresholdPx
+                            val maxExtra = (maxSwipePx - triggerThresholdPx).coerceAtLeast(1f)
+                            val rubber = maxExtra * (1f - 1f / (1f + extra / (maxExtra * 1.15f)))
+                            (if (clampedRaw >= 0f) 1f else -1f) * (triggerThresholdPx + rubber)
+                        }
+                        dragSwipeX = damped
                         change.consume()
-                        if (!thresholdHapticFired && abs(next) >= triggerThresholdPx) {
+                        if (!thresholdHapticFired && abs(damped) >= triggerThresholdPx) {
                             thresholdHapticFired = true
                             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        } else if (thresholdHapticFired && abs(next) < triggerThresholdPx * 0.82f) {
+                        } else if (thresholdHapticFired && abs(damped) < triggerThresholdPx * 0.80f) {
                             thresholdHapticFired = false
                         }
                     }
-                },
-                onDragEnd = {
-                    val settled = dragSwipeX
-                    isSwipingRow = false
-                    dragSwipeX = 0f
-                    when {
-                        settled >= triggerThresholdPx && onAddToQueueNextClick != null -> onAddToQueueNextClick()
-                        settled <= -triggerThresholdPx -> onLikeClick()
-                    }
-                    scope.launch {
-                        swipeOffset.snapTo(settled)
-                        swipeOffset.animateTo(
-                            targetValue = 0f,
-                            animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium)
-                        )
-                    }
-                },
-                onDragCancel = {
-                    val settled = dragSwipeX
-                    isSwipingRow = false
-                    dragSwipeX = 0f
-                    scope.launch {
-                        swipeOffset.snapTo(settled)
-                        swipeOffset.animateTo(
-                            targetValue = 0f,
-                            animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium)
-                        )
-                    }
                 }
-            )
+
+                if (!lockedHorizontal) return@awaitEachGesture
+                val settled = dragSwipeX
+                isSwipingRow = false
+                dragSwipeX = 0f
+                val actionToFire = when {
+                    settled >= triggerThresholdPx && onAddToQueueNextClick != null -> 1
+                    settled <= -triggerThresholdPx -> -1
+                    else -> 0
+                }
+                scope.launch {
+                    swipeOffset.snapTo(settled)
+                    swipeOffset.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f)
+                    )
+                }
+                when (actionToFire) {
+                    1 -> onAddToQueueNextClick?.invoke()
+                    -1 -> onLikeClick()
+                }
+            }
         }
     } else Modifier
 
     val isSwiping by remember { derivedStateOf { abs(if (isSwipingRow) dragSwipeX else swipeOffset.value) > 4f } }
     val isRightSwipe by remember { derivedStateOf { (if (isSwipingRow) dragSwipeX else swipeOffset.value) > 0f } }
+    val isArmed by remember { derivedStateOf { abs(if (isSwipingRow) dragSwipeX else swipeOffset.value) >= triggerThresholdPx } }
 
     Box(
         modifier = modifier
@@ -2257,16 +2310,37 @@ fun TrackListRow(
             .padding(outerPadding)
     ) {
         if (isSwiping) {
+            val revealBg by animateColorAsState(
+                targetValue = when {
+                    isRightSwipe && isArmed -> com.example.ui.theme.AccentBlueContainerDark
+                    isRightSwipe -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    !isRightSwipe && isArmed -> MaterialTheme.colorScheme.tertiaryContainer
+                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                animationSpec = tween(130),
+                label = "swipeRevealBg"
+            )
+            val revealFg by animateColorAsState(
+                targetValue = when {
+                    isRightSwipe && isArmed -> com.example.ui.theme.AccentBlueOnContainerDark
+                    !isRightSwipe && isArmed -> MaterialTheme.colorScheme.onTertiaryContainer
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                animationSpec = tween(130),
+                label = "swipeRevealFg"
+            )
+            val iconPop by animateFloatAsState(
+                targetValue = if (isArmed) 1.22f else 0.94f,
+                animationSpec = spring(dampingRatio = 0.48f, stiffness = 520f),
+                label = "swipeIconPop"
+            )
             Box(
                 contentAlignment = if (isRightSwipe) Alignment.CenterStart else Alignment.CenterEnd,
                 modifier = Modifier
                     .matchParentSize()
                     .clip(shape)
-                    .background(
-                        if (isRightSwipe) MaterialTheme.colorScheme.primaryContainer
-                        else MaterialTheme.colorScheme.tertiaryContainer
-                    )
-                    .padding(horizontal = 18.dp)
+                    .background(revealBg)
+                    .padding(horizontal = 20.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2274,37 +2348,46 @@ fun TrackListRow(
                     modifier = Modifier.graphicsLayer {
                         val activeSwipe = if (isSwipingRow) dragSwipeX else swipeOffset.value
                         val fraction = (abs(activeSwipe) / triggerThresholdPx).coerceIn(0f, 1f)
-                        val s = 0.80f + 0.25f * fraction
-                        scaleX = s
-                        scaleY = s
-                        alpha = (0.35f + 0.65f * fraction).coerceIn(0f, 1f)
+                        alpha = (0.30f + 0.70f * fraction).coerceIn(0f, 1f)
                     }
                 ) {
                     if (isRightSwipe) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                             contentDescription = strings.swipeQueueNextLabel,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
+                            tint = revealFg,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = iconPop
+                                    scaleY = iconPop
+                                }
                         )
                         Text(
                             text = strings.swipeQueueNextLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                            fontWeight = FontWeight.SemiBold,
+                            color = revealFg,
+                            maxLines = 1
                         )
                     } else {
                         Text(
                             text = strings.swipeFavoriteLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                            fontWeight = FontWeight.SemiBold,
+                            color = revealFg,
+                            maxLines = 1
                         )
                         Icon(
                             imageVector = if (track.isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             contentDescription = strings.swipeFavoriteLabel,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(20.dp)
+                            tint = revealFg,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = iconPop
+                                    scaleY = iconPop
+                                }
                         )
                     }
                 }
@@ -2319,7 +2402,7 @@ fun TrackListRow(
                 .fillMaxWidth()
                 .graphicsLayer { translationX = currentSwipeX }
                 .then(swipeModifier)
-                .expressivePressBounce(interactionSource, pressedScale = 1.015f)
+                .expressivePressBounce(interactionSource, pressedScale = 1.012f)
                 .clip(shape)
                 .combinedClickable(
                     interactionSource = interactionSource,
@@ -2704,7 +2787,7 @@ fun LiveAnimatedWaveBadge(
         val endX = w - pad
         val innerW = (endX - startX).coerceAtLeast(2f)
         val cy = h * 0.51f
-        val step = (innerW / 18f).coerceAtLeast(1.2f)
+        val step = (innerW / 12f).coerceAtLeast(1.8f)
 
         wavePath1.reset()
         wavePath2.reset()
@@ -2863,10 +2946,11 @@ fun AnimatedMorphingShapeRibbon(
                     }
             ) {
                 val morphPhase = morphPhaseState?.value ?: 0.5f
-                val p = ((sin(morphPhase + idx * 0.85f + tapBoost * 0.9f) + 1f) * 0.5f).coerceIn(0f, 1f)
+                val rawP = ((sin(morphPhase + idx * 0.85f + tapBoost * 0.9f) + 1f) * 0.5f).coerceIn(0f, 1f)
+                val qP = ((rawP * 12f).toInt() / 12f).coerceIn(0f, 1f)
                 val polyPath = itemBuffer.build(
                     morph = morph,
-                    progress = p,
+                    progress = qP,
                     width = size.width,
                     height = size.height
                 )

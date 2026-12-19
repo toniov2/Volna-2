@@ -154,7 +154,8 @@ fun ArtistProfileScreen(
 
     val leadTrack = artistTracks.firstOrNull()
     val fallbackRes = leadTrack?.artworkResName ?: "img_cover_midnight_1796959185385"
-    val fallbackUrl = wikiInfo?.thumbnailUrl ?: artistTracks.firstNotNullOfOrNull { it.artworkUrl }
+    val fallbackUrl = artistTracks.firstNotNullOfOrNull { it.artworkUrl?.takeIf { u -> u.isNotBlank() } }
+        ?: wikiInfo?.thumbnailUrl?.takeIf { it.isNotBlank() }
     val totalDurationMs = remember(artistTracks) { artistTracks.sumOf { it.durationMs } }
 
     val palette = rememberArtworkPalette(
@@ -527,21 +528,14 @@ private fun ArtistHeroCard(
                     .clip(avatarShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             ) {
-                if (!artworkUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = artworkUrl,
-                        contentDescription = artistName,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    TrackArtwork(
-                        artworkResName = artworkResName,
-                        artworkUrl = null,
-                        contentDescription = artistName,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+                TrackArtwork(
+                    artworkResName = artworkResName,
+                    artworkUrl = artworkUrl,
+                    contentDescription = artistName,
+                    shape = avatarShape,
+                    maxDecodeSizePx = 420,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))

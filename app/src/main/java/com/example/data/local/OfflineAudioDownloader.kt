@@ -51,7 +51,7 @@ class OfflineAudioDownloader(
                     dao.updateDownloadState(trackId, DownloadStatus.FAILED.name, 0f, null)
                     return@withContext false
                 }
-                val totalBytes = body.contentLength().coerceAtLeast(1L)
+                val rawLength = body.contentLength()
                 var downloaded = 0L
                 var lastReported = 0f
 
@@ -63,10 +63,15 @@ class OfflineAudioDownloader(
                             if (read == -1) break
                             output.write(buffer, 0, read)
                             downloaded += read
-                            val progress = (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0.05f, 0.99f)
-                            if (progress - lastReported >= 0.1f) {
-                                lastReported = progress
-                                dao.updateDownloadState(trackId, DownloadStatus.DOWNLOADING.name, progress, null)
+                            if (rawLength > 0L) {
+                                val progress = (downloaded.toFloat() / rawLength.toFloat()).coerceIn(0.05f, 0.99f)
+                                if (progress - lastReported >= 0.1f) {
+                                    lastReported = progress
+                                    dao.updateDownloadState(trackId, DownloadStatus.DOWNLOADING.name, progress, null)
+                                }
+                            } else if (lastReported < 0.5f) {
+                                lastReported = 0.5f
+                                dao.updateDownloadState(trackId, DownloadStatus.DOWNLOADING.name, 0.5f, null)
                             }
                         }
                     }

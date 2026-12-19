@@ -14,6 +14,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -51,11 +52,13 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -95,6 +98,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.graphics.shapes.Morph
 import com.example.data.model.AlbumGroup
@@ -119,6 +126,8 @@ import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.MorphPathBuffer
 import com.example.ui.theme.PolygonShape
 import com.example.ui.theme.VolnaMotion
+import com.example.ui.theme.rememberTransitionMotionBlurPx
+import com.example.ui.theme.volnaMotionBlur
 import kotlinx.coroutines.launch
 
 enum class LibraryTabMode {
@@ -172,7 +181,9 @@ fun LibraryScreen(
     libraryGridFolders: Boolean = false,
     backGestureNavigatesFolders: Boolean = true,
     smoothCornersEnabled: Boolean = true,
-    showScrollbar: Boolean = true
+    showScrollbar: Boolean = true,
+    motionBlurEnabled: Boolean = true,
+    animationsLevel: String = "expressive"
 ) {
     val strings = rememberAppStrings()
     val bottomOverlayPadding = LocalBottomOverlayPadding.current
@@ -374,6 +385,70 @@ fun LibraryScreen(
                     }
                 }
 
+                // Primary Category Tabs moved right to the top — larger, roomier pills with icons
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(tabOptions, key = { it.first.name }) { (mode, label) ->
+                        val isSelected = selectedTab == mode
+                        val tabIcon = when (mode) {
+                            LibraryTabMode.PLAYLISTS -> Icons.AutoMirrored.Filled.QueueMusic
+                            LibraryTabMode.ALL_TRACKS -> Icons.Filled.MusicNote
+                            LibraryTabMode.ALBUMS -> Icons.Filled.Album
+                            LibraryTabMode.ARTISTS -> Icons.Filled.Person
+                            LibraryTabMode.FOLDERS -> Icons.Filled.Folder
+                            LibraryTabMode.LIKED -> Icons.Filled.Favorite
+                            LibraryTabMode.DOWNLOADED -> Icons.Filled.DownloadDone
+                        }
+                        val pillContainer = if (isSelected) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        }
+                        val pillContent = if (isSelected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val pillBorder = if (isSelected) {
+                            BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                        } else {
+                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.16f))
+                        }
+                        Surface(
+                            onClick = { selectedTab = mode },
+                            shape = RoundedCornerShape(16.dp),
+                            color = pillContainer,
+                            contentColor = pillContent,
+                            border = pillBorder,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("library_tab_${mode.name.lowercase()}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tabIcon,
+                                    contentDescription = null,
+                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else pillContent,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
                 AnimatedVisibility(
                     visible = !isScrolledDown,
                     enter = expandVertically(tween(135, easing = VolnaMotion.FastDecelEase)) + fadeIn(tween(120)),
@@ -418,14 +493,10 @@ fun LibraryScreen(
                                     .weight(1f)
                                     .testTag("create_playlist_button")
                             )
-                            LibraryActionCard(
-                                label = if (authState.isConnected) {
-                                    if (isSyncingSpotify) strings.menuSpotifySyncing else "Spotify Sync"
-                                } else "Spotify",
-                                icon = Icons.Filled.CloudSync,
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                badgeShape = remember { PolygonShape(ExpressivePolygons.Clover4, rotationDegrees = 14f) },
+                            SpotifyLibraryActionCard(
+                                isConnected = authState.isConnected,
+                                isSyncing = isSyncingSpotify,
+                                displayName = authState.userDisplayName,
                                 onClick = {
                                     if (authState.isConnected) onSyncSpotify() else onOpenAccountMenu()
                                 },
@@ -480,14 +551,10 @@ fun LibraryScreen(
                                         .weight(1f)
                                         .testTag("create_playlist_button")
                                 )
-                                LibraryActionCard(
-                                    label = if (authState.isConnected) {
-                                        if (isSyncingSpotify) strings.menuSpotifySyncing else "Spotify Sync"
-                                    } else "Spotify",
-                                    icon = Icons.Filled.CloudSync,
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    badgeShape = remember { PolygonShape(ExpressivePolygons.Clover4, rotationDegrees = 14f) },
+                                SpotifyLibraryActionCard(
+                                    isConnected = authState.isConnected,
+                                    isSyncing = isSyncingSpotify,
+                                    displayName = authState.userDisplayName,
                                     onClick = {
                                         if (authState.isConnected) onSyncSpotify() else onOpenAccountMenu()
                                     },
@@ -500,14 +567,6 @@ fun LibraryScreen(
                     }
                 }
             }
-
-            // 7 Category Tabs
-            ExpressiveFilterGroup(
-                options = tabOptions,
-                selected = selectedTab,
-                onSelect = { selectedTab = it },
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
 
             // Inline Library Filter
             OutlinedTextField(
@@ -665,21 +724,29 @@ fun LibraryScreen(
                 }
             }
 
+            val tabBlurPx by rememberTransitionMotionBlurPx(
+                triggerKey = selectedTab,
+                enabled = motionBlurEnabled,
+                animationsLevel = animationsLevel,
+                peakDp = 3.2.dp,
+                durationMs = 175
+            )
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
                     val forward = targetState.ordinal >= initialState.ordinal
-                    (slideInHorizontally(tween(135, easing = VolnaMotion.FastDecelEase)) {
+                    (slideInHorizontally(tween(150, easing = VolnaMotion.FastDecelEase)) {
                         if (forward) it / 5 else -it / 5
-                    } + fadeIn(tween(115))) togetherWith
-                        (slideOutHorizontally(tween(110, easing = VolnaMotion.FastDecelEase)) {
+                    } + fadeIn(tween(120))) togetherWith
+                        (slideOutHorizontally(tween(120, easing = VolnaMotion.FastDecelEase)) {
                             if (forward) -it / 6 else it / 6
-                        } + fadeOut(tween(90)))
+                        } + fadeOut(tween(95)))
                 },
                 label = "libraryTabContent",
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .volnaMotionBlur(radiusX = tabBlurPx, radiusY = tabBlurPx * 0.25f)
             ) { currentTab ->
                 val tabListState = when (currentTab) {
                     LibraryTabMode.PLAYLISTS -> playlistsListState
@@ -1292,6 +1359,157 @@ private fun LibraryActionCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun SpotifyLibraryActionCard(
+    isConnected: Boolean,
+    isSyncing: Boolean,
+    displayName: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = rememberAppStrings()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val badgeMorph = remember { Morph(ExpressivePolygons.SoftBurst10, ExpressivePolygons.Clover4) }
+    val badgePathBuffer = remember { MorphPathBuffer() }
+    val badgeMorphProgress by animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = VolnaMotion.MorphShapeSpring,
+        label = "spotifyBadgeMorph"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (isPressed) 1.12f else 1f,
+        animationSpec = VolnaMotion.ButtonScaleSpring,
+        label = "spotifyIconScale"
+    )
+    val cardCorner = rememberMorphCornerDp(
+        interactionSource = interactionSource,
+        idleCorner = 20.dp,
+        pressedCorner = 14.dp,
+        label = "spotifyCardCorner"
+    )
+    val containerColor = if (isConnected) Color(0xFF17362C) else Color(0xFF1B2B26)
+    val borderColor = if (isConnected) Color(0xFF4ADE80).copy(alpha = 0.42f) else Color(0xFF5EEAD4).copy(alpha = 0.18f)
+    val badgeBg = if (isConnected) Color(0xFF1DB954).copy(alpha = 0.24f) else Color(0xFF1DB954).copy(alpha = 0.16f)
+    val accentGreen = if (isConnected) Color(0xFF7AF0A8) else Color(0xFF6ADBA0)
+    val titleText = if (isSyncing) strings.menuSpotifySyncing else "Spotify"
+    val subText = when {
+        isSyncing -> if (strings.isEnglish) "Updating..." else "Обновление..."
+        isConnected -> displayName?.takeIf { it.isNotBlank() } ?: if (strings.isEnglish) "Sync" else "Синхр."
+        else -> if (strings.isEnglish) "Connect" else "Войти"
+    }
+
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(cardCorner),
+        color = containerColor,
+        contentColor = accentGreen,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .height(60.dp)
+            .expressivePressBounce(interactionSource, pressedScale = 1.05f)
+            .minimumInteractiveComponentSize()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 13.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(38.dp)
+                    .drawBehind {
+                        val path = badgePathBuffer.build(
+                            morph = badgeMorph,
+                            progress = badgeMorphProgress,
+                            width = size.width,
+                            height = size.height
+                        )
+                        drawPath(path = path, color = badgeBg)
+                    }
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .size(21.dp)
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    drawCircle(
+                        color = accentGreen,
+                        radius = size.minDimension * 0.48f,
+                        style = Stroke(width = 1.8.dp.toPx())
+                    )
+                    drawArc(
+                        color = accentGreen,
+                        startAngle = 212f,
+                        sweepAngle = 112f,
+                        useCenter = false,
+                        topLeft = Offset(w * 0.19f, h * 0.27f),
+                        size = Size(w * 0.62f, h * 0.36f),
+                        style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        color = accentGreen,
+                        startAngle = 214f,
+                        sweepAngle = 108f,
+                        useCenter = false,
+                        topLeft = Offset(w * 0.23f, h * 0.43f),
+                        size = Size(w * 0.54f, h * 0.28f),
+                        style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        color = accentGreen,
+                        startAngle = 218f,
+                        sweepAngle = 102f,
+                        useCenter = false,
+                        topLeft = Offset(w * 0.27f, h * 0.58f),
+                        size = Size(w * 0.46f, h * 0.22f),
+                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFEAF7EF),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isConnected && !isSyncing) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF4ADE80))
+                        )
+                    }
+                }
+                Text(
+                    text = subText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentGreen.copy(alpha = 0.84f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

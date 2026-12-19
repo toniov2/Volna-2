@@ -69,6 +69,7 @@ class PlaybackControllerManager(
     private var crossfadeCurve = "s_curve"
     private var sleepTimerFadeOut = true
     private var seekGuardUntilMs = 0L
+    @Volatile var restartOnPreviousAfter3s: Boolean = false
 
     private fun resolveEffectivePlaying(mc: MediaController): Boolean {
         val withinSeekWindow = System.currentTimeMillis() < seekGuardUntilMs &&
@@ -509,10 +510,12 @@ class PlaybackControllerManager(
         val mc = controller ?: return
         if (mc.mediaItemCount == 0) return
         seekGuardUntilMs = System.currentTimeMillis() + 650L
-        if (mc.currentPosition > 3000L) {
+        if (restartOnPreviousAfter3s && mc.currentPosition > 3000L) {
             mc.seekTo(0L)
         } else if (mc.hasPreviousMediaItem()) {
             mc.seekToPreviousMediaItem()
+        } else if (mc.mediaItemCount > 1) {
+            mc.seekTo(mc.mediaItemCount - 1, 0L)
         } else {
             mc.seekTo(0L)
         }

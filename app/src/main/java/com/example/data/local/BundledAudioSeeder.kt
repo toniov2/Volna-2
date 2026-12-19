@@ -271,15 +271,14 @@ class BundledAudioSeeder(
                     val fadeOut = minOf(1.0, (durationSec - t) / 1.5)
                     val envelope = fadeIn * fadeOut
 
-                    val pulse = 0.65 + 0.35 * sin(2.0 * PI * tempoHz * t)
+                    val pulse = 0.80 + 0.20 * sin(2.0 * PI * tempoHz * t)
                     var wave = 0.0
                     chordFreqs.forEachIndexed { idx, freq ->
-                        val mod = 1.0 + 0.002 * sin(2.0 * PI * (0.25 + idx * 0.1) * t)
-                        val noteWeight = 0.4 + 0.6 * ((sin(2.0 * PI * (tempoHz * 0.5) * t + idx * 1.3) + 1.0) * 0.5)
-                        wave += sin(2.0 * PI * freq * mod * t) * noteWeight
+                        val noteWeight = 0.45 + 0.55 * ((sin(2.0 * PI * (tempoHz * 0.25) * t + idx * 1.4) + 1.0) * 0.5)
+                        wave += sin(2.0 * PI * (freq * 0.5) * t) * noteWeight
                     }
-                    wave += 0.55 * sin(2.0 * PI * (chordFreqs[0] * 0.5) * t)
-                    val normalized = (wave / (chordFreqs.size + 1.0)) * pulse * envelope * 0.65
+                    wave += 0.30 * sin(2.0 * PI * (chordFreqs[0] * 0.25) * t)
+                    val normalized = (wave / (chordFreqs.size + 1.2)) * pulse * envelope * 0.38
                     val pcm = (normalized.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
                     buf.putShort(pcm)
                 }

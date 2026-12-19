@@ -65,6 +65,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -166,10 +167,10 @@ fun LandscapeCoverFlowOverlay(
         }
     }
 
-    LaunchedEffect(pagerState.settledPage) {
-        if (isProgrammaticScroll) return@LaunchedEffect
+    LaunchedEffect(pagerState.settledPage, pagerState.isScrollInProgress) {
+        if (isProgrammaticScroll || pagerState.isScrollInProgress) return@LaunchedEffect
         val targetTrack = tracks.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
-        if (targetTrack.id != activeTrack.id) {
+        if (targetTrack.id != activeTrack.id && targetTrack.id != lastSyncedTrackId) {
             lastSyncedTrackId = targetTrack.id
             if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onSelectTrack(targetTrack, tracks)
@@ -239,6 +240,7 @@ fun LandscapeCoverFlowOverlay(
         )
 
         val itemDp = (maxHeight * 0.50f).coerceIn(142.dp, 218.dp)
+        val isCompactBar = maxWidth < 740.dp
         val horizontalSidePadding = ((maxWidth - itemDp) / 2f).coerceAtLeast(32.dp)
         val coverShape = remember { RoundedCornerShape(18.dp) }
 
@@ -349,8 +351,9 @@ fun LandscapeCoverFlowOverlay(
                 state = pagerState,
                 pageSize = PageSize.Fixed(itemDp),
                 contentPadding = PaddingValues(horizontal = horizontalSidePadding),
-                pageSpacing = 12.dp,
-                beyondViewportPageCount = 3,
+                pageSpacing = 14.dp,
+                beyondViewportPageCount = 2,
+                key = { page -> tracks.getOrNull(page)?.id ?: page },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -423,15 +426,16 @@ fun LandscapeCoverFlowOverlay(
                         )
                     }
 
-                    // Soft glossy Cover Flow reflection
+                    // Soft glossy Cover Flow reflection clipped cleanly
                     Box(
                         modifier = Modifier
                             .width(itemDp * 0.88f)
                             .height(22.dp)
                             .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .graphicsLayer {
                                 scaleY = -1f
-                                alpha = if (isCentered) 0.24f else 0.10f
+                                alpha = if (isCentered) 0.28f else 0.11f
                             }
                     ) {
                         TrackArtwork(
@@ -439,7 +443,7 @@ fun LandscapeCoverFlowOverlay(
                             artworkUrl = pageTrack.artworkUrl,
                             contentDescription = "",
                             shape = RoundedCornerShape(12.dp),
-                            maxDecodeSizePx = 220,
+                            maxDecodeSizePx = 180,
                             modifier = Modifier.fillMaxSize()
                         )
                         Box(
@@ -449,7 +453,7 @@ fun LandscapeCoverFlowOverlay(
                                     Brush.verticalGradient(
                                         colors = listOf(
                                             Color(0xFF0A0C12),
-                                            Color(0xFF0A0C12).copy(alpha = 0.55f)
+                                            Color(0xFF0A0C12).copy(alpha = 0.48f)
                                         )
                                     )
                                 )
@@ -477,38 +481,19 @@ fun LandscapeCoverFlowOverlay(
 
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.84f),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, dynamicAccent.copy(alpha = 0.22f)),
                 modifier = Modifier
-                    .widthIn(max = 660.dp)
+                    .widthIn(max = 680.dp)
                     .fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Column(modifier = Modifier.weight(0.42f)) {
-                        Text(
-                            text = displayTrack.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${displayTrack.artist} • ${displayTrack.album}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Box(modifier = Modifier.weight(0.36f)) {
+                    if (isCompactBar) {
                         WavyProgressSeekBar(
                             progress = fraction,
                             isPlaying = playbackState.isPlaying && displayTrack.id == playbackState.currentTrack?.id,
@@ -531,81 +516,121 @@ fun LandscapeCoverFlowOverlay(
                             audioMeter = liveMeter
                         )
                     }
-
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        IconButton(
-                            onClick = onSkipPrevious,
-                            modifier = Modifier.testTag("cover_flow_prev_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.SkipPrevious,
-                                contentDescription = strings.prevTrackCd,
-                                tint = MaterialTheme.colorScheme.onSurface
+                        Column(modifier = Modifier.weight(if (isCompactBar) 1f else 0.42f)) {
+                            Text(
+                                text = displayTrack.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${displayTrack.artist} • ${displayTrack.album}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Surface(
-                            onClick = {
-                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                if (displayTrack.id == playbackState.currentTrack?.id) {
-                                    onTogglePlayPause()
-                                } else {
-                                    onSelectTrack(displayTrack, tracks)
-                                }
-                            },
-                            interactionSource = playInteraction,
-                            shape = RoundedCornerShape(playCorner),
-                            color = dynamicAccent,
-                            contentColor = Color.Black,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .width(56.dp)
-                                .expressivePressBounce(playInteraction, pressedScale = 1.08f)
-                                .testTag("cover_flow_play_pause_button")
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                AnimatedContent(
-                                    targetState = playbackState.isPlaying && displayTrack.id == playbackState.currentTrack?.id,
-                                    transitionSpec = {
-                                        (fadeIn(tween(150)) + scaleIn(initialScale = 0.65f)) togetherWith
-                                            (fadeOut(tween(110)) + scaleOut(targetScale = 0.65f))
+
+                        if (!isCompactBar) {
+                            Box(modifier = Modifier.weight(0.36f)) {
+                                WavyProgressSeekBar(
+                                    progress = fraction,
+                                    isPlaying = playbackState.isPlaying && displayTrack.id == playbackState.currentTrack?.id,
+                                    activeColor = dynamicAccent,
+                                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                                    secondaryColor = dynamicAccent.copy(alpha = 0.72f),
+                                    onSeekFraction = { frac ->
+                                        if (displayTrack.id == playbackState.currentTrack?.id) {
+                                            onSeekTo((frac * durationMs).roundToLong())
+                                        } else {
+                                            onSelectTrack(displayTrack, tracks)
+                                        }
                                     },
-                                    label = "cfPlayIcon"
-                                ) { playing ->
-                                    Icon(
-                                        imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                        contentDescription = if (playing) strings.pauseCd else strings.playCd,
+                                    animationsLevel = settings.animationsLevel,
+                                    totalDurationMs = durationMs,
+                                    visualizerEnabled = settings.playerVisualizerEnabled,
+                                    visualizerStyle = settings.playerVisualizerStyle,
+                                    wavyEnabled = settings.wavySeekbarEnabled,
+                                    glowEnabled = settings.seekbarGlowEnabled,
+                                    audioMeter = liveMeter
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            IconButton(
+                                onClick = onSkipPrevious,
+                                modifier = Modifier.testTag("cover_flow_prev_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SkipPrevious,
+                                    contentDescription = strings.prevTrackCd,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Surface(
+                                onClick = {
+                                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (displayTrack.id == playbackState.currentTrack?.id) {
+                                        onTogglePlayPause()
+                                    } else {
+                                        onSelectTrack(displayTrack, tracks)
+                                    }
+                                },
+                                interactionSource = playInteraction,
+                                shape = RoundedCornerShape(playCorner),
+                                color = dynamicAccent,
+                                contentColor = Color(0xFF0A0C12),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .width(56.dp)
+                                    .expressivePressBounce(playInteraction, pressedScale = 1.08f)
+                                    .testTag("cover_flow_play_pause_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    PlayPauseMorphIcon(
+                                        isPlaying = playbackState.isPlaying && displayTrack.id == playbackState.currentTrack?.id,
                                         tint = Color(0xFF0A0C12),
-                                        modifier = Modifier.size(26.dp)
+                                        size = 24.dp,
+                                        contentDescription = if (playbackState.isPlaying && displayTrack.id == playbackState.currentTrack?.id) strings.pauseCd else strings.playCd
                                     )
                                 }
                             }
-                        }
-                        IconButton(
-                            onClick = onSkipNext,
-                            modifier = Modifier.testTag("cover_flow_next_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.SkipNext,
-                                contentDescription = strings.nextTrackCd,
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        IconButton(
-                            onClick = { onToggleLike(displayTrack) },
-                            modifier = Modifier.testTag("cover_flow_like_button")
-                        ) {
-                            Icon(
-                                imageVector = if (displayTrack.isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                contentDescription = if (displayTrack.isLiked) {
-                                    if (en) "Remove from Favorites" else "Убрать из избранного"
-                                } else {
-                                    if (en) "Add to Favorites" else "В избранное"
-                                },
-                                tint = if (displayTrack.isLiked) dynamicAccent else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            IconButton(
+                                onClick = onSkipNext,
+                                modifier = Modifier.testTag("cover_flow_next_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.SkipNext,
+                                    contentDescription = strings.nextTrackCd,
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            IconButton(
+                                onClick = { onToggleLike(displayTrack) },
+                                modifier = Modifier.testTag("cover_flow_like_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (displayTrack.isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                    contentDescription = if (displayTrack.isLiked) {
+                                        if (en) "Remove from Favorites" else "Убрать из избранного"
+                                    } else {
+                                        if (en) "Add to Favorites" else "В избранное"
+                                    },
+                                    tint = if (displayTrack.isLiked) dynamicAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }

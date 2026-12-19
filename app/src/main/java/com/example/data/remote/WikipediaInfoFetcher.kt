@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 @Serializable
 data class WikipediaArtistInfo(
@@ -122,12 +123,68 @@ object WikipediaResponseParser {
         return env.query?.search.orEmpty()
             .mapNotNull { it.title?.trim()?.takeIf { t -> t.isNotBlank() } }
     }
+
+    /**
+     * Strict relevance guard preventing unrelated search hits (e.g. "Сплин" returned
+     * for "Северный Сигнал") from polluting the Artist screen.
+     */
+    fun matchesArtist(
+        queryArtist: String,
+        candidateTitle: String,
+        description: String = "",
+        extract: String = ""
+    ): Boolean {
+        fun normalize(text: String): String = text
+            .lowercase(Locale.ROOT)
+            .replace('ё', 'е')
+            .replace(Regex("[^\\p{L}\\p{N}\\s]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+        val qNorm = normalize(queryArtist)
+        if (qNorm.length < 2) return false
+        val tNorm = normalize(candidateTitle)
+        if (tNorm.isBlank()) return false
+        // Strip parenthetical disambiguator like "(группа)" / "(musician)"
+        val tBase = normalize(candidateTitle.substringBefore('('))
+
+        if (tBase == qNorm || tNorm == qNorm) return true
+        // Require whole phrase containment if query is at least 4 chars
+        if (qNorm.length >= 4 && (tBase.contains(qNorm) || qNorm.contains(tBase) && tBase.length >= 4)) {
+            return true
+        }
+        val qTokens = qNorm.split(' ').filter { it.length >= 3 && it !in setOf("the", "and", "band", "music", "группа", "дуэт", "трио") }
+        if (qTokens.isEmpty()) return false
+        val titleTokens = tBase.split(' ').toSet()
+        val allInTitle = qTokens.all { qt -> titleTokens.any { tt -> tt == qt || (qt.length >= 5 && tt.startsWith(qt)) } }
+        if (allInTitle) return true
+
+        // Fallback: exact full artist phrase appears at the very start of the summary extract
+        val headExtract = normalize(extract.take(120))
+        return qTokens.size >= 2 && headExtract.contains(qNorm) && (
+            description.contains("группа", ignoreCase = true) ||
+                description.contains("музыка", ignoreCase = true) ||
+                description.contains("певец", ignoreCase = true) ||
+                description.contains("певица", ignoreCase = true) ||
+                description.contains("band", ignoreCase = true) ||
+                description.contains("music", ignoreCase = true) ||
+                description.contains("singer", ignoreCase = true) ||
+                description.contains("artist", ignoreCase = true)
+            )
+    }
 }
 
 class WikipediaInfoFetcher(
     private val okHttpClient: OkHttpClient
 ) {
     private val cache = ConcurrentHashMap<String, CachedWikiResult>()
+    private val wikiClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .callTimeout(3500, TimeUnit.MILLISECONDS)
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(3000, TimeUnit.MILLISECONDS)
+            .build()
+    }
 
     private data class CachedWikiResult(val info: WikipediaArtistInfo?)
 
@@ -144,21 +201,27 @@ class WikipediaInfoFetcher(
 
         var resolved: WikipediaArtistInfo? = null
         for (lang in langs) {
-            // 1. Direct REST summary lookup
-            fetchSummaryByTitle(lang, primary)?.let {
-                resolved = it
-                break
+            // 1. Direct REST summary lookup (strictly validated)
+            fetchSummaryByTitle(lang, primary)?.let { candidate ->
+                if (WikipediaResponseParser.matchesArtist(primary, candidate.title, candidate.description, candidate.extract)) {
+                    resolved = candidate
+                }
             }
-            // 2. Music-contextualized search fallback
+            if (resolved != null) break
+
+            // 2. Quoted/exact search fallback with strict title matching
             val suffix = if (lang == "ru") "музыкант" else "musician"
-            val searchTitle = searchBestTitle(lang, "$primary $suffix")
-                ?: searchBestTitle(lang, primary)
-            if (!searchTitle.isNullOrBlank()) {
-                fetchSummaryByTitle(lang, searchTitle)?.let {
-                    resolved = it
+            val candidates = searchTitles(lang, "\"$primary\" $suffix")
+                .ifEmpty { searchTitles(lang, primary) }
+            for (searchTitle in candidates.take(2)) {
+                if (!WikipediaResponseParser.matchesArtist(primary, searchTitle)) continue
+                val summary = fetchSummaryByTitle(lang, searchTitle) ?: continue
+                if (WikipediaResponseParser.matchesArtist(primary, summary.title, summary.description, summary.extract)) {
+                    resolved = summary
                     break
                 }
             }
+            if (resolved != null) break
         }
         cache[cacheKey] = CachedWikiResult(resolved)
         resolved
@@ -234,7 +297,7 @@ class WikipediaInfoFetcher(
             .get()
             .build()
         return runCatching {
-            okHttpClient.newCall(request).execute().use { response ->
+            wikiClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) return@use null
                 response.body?.string()
             }

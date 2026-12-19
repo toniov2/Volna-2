@@ -44,7 +44,7 @@ class ExampleRobolectricTest {
   fun `read russian app name from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("Волна", appName)
+    assertEquals("Volna", appName)
   }
 
   @Test
@@ -97,7 +97,7 @@ class ExampleRobolectricTest {
   fun `app strings singletons and localization resolve cleanly`() {
     val ru = resolveAppStrings("ru")
     val en = resolveAppStrings("en")
-    assertEquals("Волна", ru.appName)
+    assertEquals("Volna", ru.appName)
     assertEquals("Volna", en.appName)
     assertEquals("Настройки", ru.settingsTitle)
     assertEquals("Settings", en.settingsTitle)
@@ -376,7 +376,7 @@ class ExampleRobolectricTest {
     val en = resolveAppStrings("en")
     assertEquals("К текущей строке", ru.lyricsJumpToActiveBtn)
     assertEquals("Sync to current", en.lyricsJumpToActiveBtn)
-    assertEquals("Волна • Бета-тест", ru.appBetaBadge)
+    assertEquals("Volna • Бета-тест", ru.appBetaBadge)
     assertEquals("Volna • Beta", en.appBetaBadge)
     assertEquals("Добавить", ru.addBtn)
     assertEquals("Add", en.addBtn)
@@ -745,6 +745,34 @@ class ExampleRobolectricTest {
 
     val searchJson = """{"query":{"search":[{"title":"Daft Punk"},{"title":"Discovery (Daft Punk album)"}]}}"""
     assertEquals(listOf("Daft Punk", "Discovery (Daft Punk album)"), parser.parseSearchTitles(searchJson))
+
+    // Strict relevance guard: never attach unrelated bands like "Сплин" to "Северный Сигнал"
+    assertFalse(
+      parser.matchesArtist(
+        queryArtist = "Северный Сигнал",
+        candidateTitle = "Сплин",
+        description = "Российская рок-группа",
+        extract = "«Сплин» — российская рок-группа из Санкт-Петербурга."
+      )
+    )
+    assertTrue(parser.matchesArtist("Daft Punk", "Daft Punk", "French electronic music duo", "Daft Punk were a French electronic music duo."))
+    assertTrue(parser.matchesArtist("Кино", "Кино (группа)", "советская рок-группа", "«Кино» — одна из самых популярных советских рок-групп."))
+  }
+
+  @Test
+  fun `play pause wave and restart on previous settings persist correctly`() = kotlinx.coroutines.runBlocking {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = com.example.data.local.PrefsDataStore(context)
+    prefs.setPlayPauseWaveEnabled(false)
+    prefs.setRestartOnPreviousAfter3s(true)
+    val saved = prefs.settingsFlow.first()
+    assertFalse(saved.playPauseWaveEnabled)
+    assertTrue(saved.restartOnPreviousAfter3s)
+    prefs.setPlayPauseWaveEnabled(true)
+    prefs.setRestartOnPreviousAfter3s(false)
+    val restored = prefs.settingsFlow.first()
+    assertTrue(restored.playPauseWaveEnabled)
+    assertFalse(restored.restartOnPreviousAfter3s)
   }
 }
 

@@ -29,10 +29,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -81,7 +84,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
@@ -136,6 +139,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -159,6 +163,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -170,6 +175,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -184,6 +190,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.imageLoader
 import coil.request.ImageRequest
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -221,6 +228,9 @@ import com.example.ui.theme.MorphPathBuffer
 import com.example.ui.theme.PolygonShape
 import com.example.ui.theme.VolnaMotion
 import com.example.ui.theme.rememberArtworkPalette
+import com.example.ui.theme.rememberCoastingPhase
+import com.example.ui.theme.rememberTransitionMotionBlurPx
+import com.example.ui.theme.volnaMotionBlur
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -276,6 +286,8 @@ fun ExpressiveMiniPlayer(
     adaptivePaletteEnabled: Boolean = true,
     showProgressBar: Boolean = true,
     showWaveBadge: Boolean = true,
+    doubleTapLikeEnabled: Boolean = true,
+    onToggleLike: ((Track) -> Unit)? = null,
     onPillBoundsInWindow: ((left: Float, top: Float, right: Float, bottom: Float) -> Unit)? = null
 ) {
     val strings = rememberAppStrings()
@@ -299,13 +311,17 @@ fun ExpressiveMiniPlayer(
 
     val artShape = CircleShape
     val pillShape = RoundedCornerShape(30.dp)
-    val interactionSource = remember { MutableInteractionSource() }
     val coroutineScope = rememberCoroutineScope()
     var isDraggingPill by remember { mutableStateOf(false) }
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val resetOffsetX = remember { Animatable(0f) }
     val resetOffsetY = remember { Animatable(0f) }
+    val heartPulse = remember { Animatable(0f) }
+    var lastPulseIsLiked by remember { mutableStateOf(track.isLiked) }
+    val currentTrack by rememberUpdatedState(track)
+    val currentOnToggleLike by rememberUpdatedState(onToggleLike)
+    val currentOnExpand by rememberUpdatedState(onExpand)
 
     fun hapticTick() {
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -335,8 +351,6 @@ fun ExpressiveMiniPlayer(
     }
 
     Surface(
-        onClick = onExpand,
-        interactionSource = interactionSource,
         shape = pillShape,
         color = containerColor,
         contentColor = onPillColor,
@@ -369,6 +383,28 @@ fun ExpressiveMiniPlayer(
                 scaleX = s
                 scaleY = s
                 alpha = (1f - downFade * 0.55f).coerceIn(0.45f, 1f)
+            }
+            .pointerInput(track.id, doubleTapLikeEnabled, onToggleLike != null) {
+                detectTapGestures(
+                    onTap = { currentOnExpand() },
+                    onDoubleTap = if (doubleTapLikeEnabled && onToggleLike != null) {
+                        {
+                            val latestTrack = currentTrack
+                            hapticTick()
+                            lastPulseIsLiked = !latestTrack.isLiked
+                            currentOnToggleLike?.invoke(latestTrack)
+                            coroutineScope.launch {
+                                heartPulse.snapTo(0.05f)
+                                heartPulse.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = spring(dampingRatio = 0.48f, stiffness = 420f)
+                                )
+                                kotlinx.coroutines.delay(240L)
+                                heartPulse.animateTo(0f, tween(220))
+                            }
+                        }
+                    } else null
+                )
             }
             .pointerInput(track.id, gesturesEnabled) {
                 if (!gesturesEnabled) return@pointerInput
@@ -475,43 +511,46 @@ fun ExpressiveMiniPlayer(
             }
             .testTag("mini_player")
     ) {
-        val miniWavePhase = if (animationsLevel != "minimal") {
-            val waveInf = androidx.compose.animation.core.rememberInfiniteTransition(label = "miniWaveInf")
-            waveInf.animateFloat(
-                initialValue = 0f,
-                targetValue = (Math.PI * 2).toFloat(),
-                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                    animation = tween(
-                        durationMillis = if (playbackState.isPlaying) 2400 else 5600,
-                        easing = LinearEasing
-                    ),
-                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-                ),
-                label = "miniWavePhase"
-            ).value
-        } else {
-            0.4f
-        }
+        val miniWavePhase by rememberCoastingPhase(
+            isActive = playbackState.isPlaying,
+            periodMs = 2600,
+            initialValue = 0.4f,
+            maxValue = (2.0 * PI).toFloat(),
+            accelMs = 340f,
+            decelMs = 640f,
+            animationsLevel = animationsLevel
+        )
         val miniWaveGlowColor = if (adaptivePaletteEnabled) palette.vibrantAccent else MaterialTheme.colorScheme.primary
         val miniBackdropWavePath = remember { androidx.compose.ui.graphics.Path() }
+        val miniGlowSoft = remember(miniWaveGlowColor, playbackState.isPlaying) {
+            miniWaveGlowColor.copy(alpha = if (playbackState.isPlaying) 0.24f else 0.13f)
+        }
+        val miniWaveVeilColor = remember(miniWaveGlowColor, playbackState.isPlaying) {
+            miniWaveGlowColor.copy(alpha = if (playbackState.isPlaying) 0.08f else 0.04f)
+        }
+        val miniGlowBrush = remember(miniGlowSoft) {
+            Brush.radialGradient(
+                colors = listOf(miniGlowSoft, Color.Transparent),
+                center = Offset.Zero,
+                radius = 420f
+            )
+        }
         BoxWithConstraints {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .drawBehind {
                         val driftX = kotlin.math.cos(miniWavePhase) * size.width * 0.14f
+                        val cx = size.width * 0.28f + driftX
+                        val cy = size.height * 0.38f
+                        drawContext.canvas.save()
+                        drawContext.canvas.translate(cx, cy)
                         drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    miniWaveGlowColor.copy(alpha = if (playbackState.isPlaying) 0.24f else 0.13f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.28f + driftX, size.height * 0.38f),
-                                radius = size.width * 0.56f
-                            ),
-                            radius = size.width * 0.56f,
-                            center = Offset(size.width * 0.28f + driftX, size.height * 0.38f)
+                            brush = miniGlowBrush,
+                            radius = 420f,
+                            center = Offset.Zero
                         )
+                        drawContext.canvas.restore()
                         // Subtle Pixel-inspired flowing ambient wave veil
                         if (animationsLevel != "minimal") {
                             miniBackdropWavePath.reset()
@@ -519,21 +558,77 @@ fun ExpressiveMiniPlayer(
                             val baseY = size.height * 0.62f
                             miniBackdropWavePath.moveTo(0f, size.height)
                             var x = 0f
+                            val step = (size.width / 18f).coerceAtLeast(14f)
                             while (x <= size.width) {
                                 val nx = x / size.width.coerceAtLeast(1f)
                                 val y = baseY + sin(nx * (2f * PI.toFloat()) * 1.4f - miniWavePhase) * waveAmp
                                 miniBackdropWavePath.lineTo(x, y)
-                                x += 8f
+                                x += step
                             }
                             miniBackdropWavePath.lineTo(size.width, size.height)
                             miniBackdropWavePath.close()
                             drawPath(
                                 path = miniBackdropWavePath,
-                                color = miniWaveGlowColor.copy(alpha = if (playbackState.isPlaying) 0.08f else 0.04f)
+                                color = miniWaveVeilColor
                             )
                         }
                     }
             ) {
+                // Subtle edge skip preview chips during horizontal swipe gesture
+                if (isDraggingPill && abs(dragOffsetX) > 10f) {
+                    val isPrevDrag = dragOffsetX > 0f
+                    val swipeFrac = (abs(dragOffsetX) / 68f).coerceIn(0f, 1f)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(if (isPrevDrag) Alignment.CenterStart else Alignment.CenterEnd)
+                            .padding(horizontal = 10.dp)
+                            .size(32.dp)
+                            .graphicsLayer {
+                                alpha = swipeFrac * 0.92f
+                                val sc = 0.72f + 0.32f * swipeFrac
+                                scaleX = sc
+                                scaleY = sc
+                            }
+                            .clip(CircleShape)
+                            .background(onPillColor.copy(alpha = 0.22f))
+                    ) {
+                        Icon(
+                            imageVector = if (isPrevDrag) Icons.Filled.SkipPrevious else Icons.Filled.SkipNext,
+                            contentDescription = if (isPrevDrag) strings.prevTrackCd else strings.nextTrackCd,
+                            tint = onPillColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                // Double-tap like heart pulse overlay
+                if (heartPulse.value > 0.01f) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(44.dp)
+                            .graphicsLayer {
+                                val hp = heartPulse.value
+                                val sc = 0.65f + 0.45f * hp
+                                scaleX = sc
+                                scaleY = sc
+                                alpha = hp.coerceIn(0f, 1f)
+                            }
+                            .clip(CircleShape)
+                            .background(
+                                if (lastPulseIsLiked) Color(0xFFE55377).copy(alpha = 0.92f)
+                                else Color.Black.copy(alpha = 0.58f)
+                            )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Favorite,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
                 Column {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -610,32 +705,54 @@ fun ExpressiveMiniPlayer(
                             }
                         }
 
-                        if (showWaveBadge) {
-                            LiveAnimatedWaveBadge(
-                                isAnimated = animationsLevel != "minimal",
-                                badgeSize = 24.dp,
-                                waveColor = playBtnContainer,
-                                secondaryWaveColor = onPillColor.copy(alpha = 0.65f),
-                                containerColor = onPillColor.copy(alpha = 0.12f)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                        }
-
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
+                            MiniCircleTransportButton(
+                                icon = Icons.Filled.SkipPrevious,
+                                contentDescription = strings.prevTrackCd,
+                                containerColor = nextBtnContainer,
+                                contentColor = onPillColor,
+                                size = 34.dp,
+                                onClick = onSkipPrevious,
+                                modifier = Modifier.testTag("mini_player_prev")
+                            )
+
                             val miniPlayInteraction = remember { MutableInteractionSource() }
                             val miniPlayPressed by miniPlayInteraction.collectIsPressedAsState()
-                            val miniPlayCorner by animateDpAsState(
+                            val miniPlayCornerPercent by androidx.compose.animation.core.animateIntAsState(
                                 targetValue = when {
-                                    miniPlayPressed -> 11.dp
-                                    playbackState.isPlaying -> 14.dp
-                                    else -> 21.dp
+                                    miniPlayPressed -> 28
+                                    playbackState.isPlaying -> 36
+                                    else -> 50
                                 },
-                                animationSpec = VolnaMotion.ButtonCornerSpring,
-                                label = "miniPlayMorphCorner"
+                                animationSpec = if (animationsLevel == "minimal") {
+                                    tween(durationMillis = 120)
+                                } else {
+                                    spring(
+                                        dampingRatio = 0.62f,
+                                        stiffness = 320f
+                                    )
+                                },
+                                label = "miniPlayMorphCornerPct"
                             )
+                            val miniPlayPulse = remember { Animatable(1f) }
+                            var lastMiniPlaying by remember { mutableStateOf(playbackState.isPlaying) }
+                            LaunchedEffect(playbackState.isPlaying) {
+                                if (lastMiniPlaying != playbackState.isPlaying) {
+                                    lastMiniPlaying = playbackState.isPlaying
+                                    if (animationsLevel != "minimal") {
+                                        miniPlayPulse.snapTo(0.88f)
+                                        miniPlayPulse.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(dampingRatio = 0.52f, stiffness = 360f)
+                                        )
+                                    } else {
+                                        miniPlayPulse.snapTo(1f)
+                                    }
+                                }
+                            }
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
@@ -652,7 +769,12 @@ fun ExpressiveMiniPlayer(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
                                         .size(42.dp)
-                                        .clip(RoundedCornerShape(miniPlayCorner))
+                                        .graphicsLayer {
+                                            val ps = miniPlayPulse.value
+                                            scaleX = ps
+                                            scaleY = ps
+                                        }
+                                        .clip(RoundedCornerShape(percent = miniPlayCornerPercent.coerceIn(22, 50)))
                                         .background(playBtnContainer)
                                 ) {
                                     PlayPauseMorphIcon(
@@ -669,7 +791,7 @@ fun ExpressiveMiniPlayer(
                                 contentDescription = strings.nextTrackCd,
                                 containerColor = nextBtnContainer,
                                 contentColor = onPillColor,
-                                size = 40.dp,
+                                size = 34.dp,
                                 onClick = onSkipNext,
                                 modifier = Modifier.testTag("mini_player_next")
                             )
@@ -685,10 +807,10 @@ fun ExpressiveMiniPlayer(
                             trackColor = onPillColor.copy(alpha = 0.22f),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp)
-                                .height(8.dp)
+                                .padding(horizontal = 28.dp)
+                                .height(6.dp)
                         )
-                        Spacer(modifier = Modifier.height(5.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
             }
@@ -821,15 +943,22 @@ fun FullScreenPlayerOverlay(
                 expandProgress.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = 0.84f,
-                        stiffness = 420f
+                        dampingRatio = 0.88f,
+                        stiffness = 360f
                     )
                 )
             }
         } else {
             launch {
                 if (snapBackDragY.value != 0f) {
-                    snapBackDragY.animateTo(0f, tween(280, easing = FastOutSlowInEasing))
+                    snapBackDragY.animateTo(
+                        targetValue = 0f,
+                        animationSpec = if (settings.animationsLevel == "minimal") {
+                            tween(120, easing = FastOutSlowInEasing)
+                        } else {
+                            spring(dampingRatio = 0.90f, stiffness = 380f)
+                        }
+                    )
                 }
             }
             expandProgress.animateTo(
@@ -837,9 +966,9 @@ fun FullScreenPlayerOverlay(
                 animationSpec = if (settings.animationsLevel == "minimal") {
                     tween(140, easing = FastOutSlowInEasing)
                 } else {
-                    tween(
-                        durationMillis = 340,
-                        easing = androidx.compose.animation.core.CubicBezierEasing(0.28f, 0.0f, 0.22f, 1.0f)
+                    spring(
+                        dampingRatio = 0.90f,
+                        stiffness = 380f
                     )
                 }
             )
@@ -911,7 +1040,8 @@ fun FullScreenPlayerOverlay(
                     )
                 }
         }
-        val isWideLandscape = maxWidth >= 740.dp && maxWidth > maxHeight
+        val isTabletOrLarger = LocalConfiguration.current.smallestScreenWidthDp >= 600 || isTvMode
+        val isWideLandscape = isTabletOrLarger && maxWidth >= 740.dp && maxWidth > maxHeight
         if (isSheetVisible && track != null) {
             var showLyrics by remember(track.id, initialShowLyrics) { mutableStateOf(initialShowLyrics) }
             var showLyricsEditor by remember(track.id) { mutableStateOf(false) }
@@ -995,20 +1125,21 @@ fun FullScreenPlayerOverlay(
 
             val playPulseProgress = remember { Animatable(1f) }
             var lastPlayStateForPulse by remember(track.id) { mutableStateOf(playbackState.isPlaying) }
-            LaunchedEffect(playbackState.isPlaying) {
+            LaunchedEffect(playbackState.isPlaying, settings.playPauseWaveEnabled) {
                 if (playbackState.isPlaying != lastPlayStateForPulse) {
                     lastPlayStateForPulse = playbackState.isPlaying
-                    if (settings.animationsLevel != "minimal") {
+                    if (settings.playPauseWaveEnabled && settings.animationsLevel != "minimal") {
                         playPulseProgress.snapTo(0f)
                         playPulseProgress.animateTo(
                             targetValue = 1f,
-                            animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
+                            animationSpec = tween(durationMillis = 760, easing = VolnaMotion.FastDecelEase)
                         )
+                    } else {
+                        playPulseProgress.snapTo(1f)
                     }
                 }
             }
 
-            val outerAnimBg = MaterialTheme.colorScheme.background
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1039,18 +1170,22 @@ fun FullScreenPlayerOverlay(
                         .graphicsLayer {
                             val p = expandProgress.value.coerceIn(0f, 1f)
                             val drag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
-                            val dragFrac = (drag / (rootH * 0.45f)).coerceIn(0f, 1f)
-                            val m = (p * (1f - dragFrac * 0.72f)).coerceIn(0f, 1f)
-                            val miniCy = (anchorT + anchorB) * 0.5f
-                            val scale = 0.88f + 0.12f * m
-                            scaleX = scale
-                            scaleY = scale
-                            val collapseShiftY = (1f - m) * (miniCy - rootH * 0.5f).coerceAtLeast(rootH * 0.22f)
-                            translationY = collapseShiftY + drag * 0.24f * m
-                            val cornerPx = miniCornerPx * (1f - m)
-                            shape = if (cornerPx > 1f) RoundedCornerShape(cornerPx) else RectangleShape
-                            clip = cornerPx > 1f
-                            alpha = (m / 0.30f).coerceIn(0f, 1f)
+                            val dragFrac = (drag / (rootH * 0.52f)).coerceIn(0f, 1f)
+                            val m = (p * (1f - dragFrac * 0.78f)).coerceIn(0f, 1f)
+                            if (m < 0.999f || drag > 0.5f) {
+                                val dragShiftY = drag * 0.52f * m
+                                val curL = (anchorL * (1f - m)).coerceIn(0f, rootW - 48f)
+                                val curT = (anchorT * (1f - m) + dragShiftY).coerceIn(0f, rootH - 28f)
+                                val curR = (anchorR + (rootW - anchorR) * m).coerceIn(curL + 48f, rootW)
+                                val curB = (anchorB + (rootH - anchorB) * m + dragShiftY).coerceIn(curT + 28f, rootH)
+                                val corner = miniCornerPx * (1f - m)
+                                shape = MorphBoundsClipShape(curL, curT, curR, curB, corner)
+                                clip = true
+                            } else {
+                                shape = RectangleShape
+                                clip = false
+                            }
+                            alpha = (m / 0.24f).coerceIn(0f, 1f)
                         }
                         .clickable(
                             interactionSource = sheetClickInteraction,
@@ -1068,16 +1203,18 @@ fun FullScreenPlayerOverlay(
                                     val dragNow = sheetDragY.floatValue
                                     isDraggingSheet = false
                                     sheetDragY.floatValue = 0f
-                                    if (dragNow > 120f) {
+                                    if (dragNow > 105f) {
                                         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        coroutineScope.launch { snapBackDragY.snapTo(dragNow) }
-                                        actions.onCollapse()
+                                        coroutineScope.launch {
+                                            snapBackDragY.snapTo(dragNow)
+                                            actions.onCollapse()
+                                        }
                                     } else {
                                         coroutineScope.launch {
                                             snapBackDragY.snapTo(dragNow)
                                             snapBackDragY.animateTo(
                                                 0f,
-                                                spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium)
+                                                spring(dampingRatio = 0.80f, stiffness = 360f)
                                             )
                                         }
                                     }
@@ -1108,20 +1245,33 @@ fun FullScreenPlayerOverlay(
                         .graphicsLayer {
                             val p = expandProgress.value.coerceIn(0f, 1f)
                             val drag = if (isDraggingSheet) sheetDragY.floatValue else snapBackDragY.value
-                            val dragFrac = (drag / (rootH * 0.45f)).coerceIn(0f, 1f)
-                            val m = (p * (1f - dragFrac * 0.72f)).coerceIn(0f, 1f)
-                            val dragShift = drag * 0.24f * m
-                            val curL = anchorL + (0f - anchorL) * m
-                            val curT = (anchorT + (0f - anchorT) * m + dragShift).coerceIn(0f, rootH - 28f)
+                            val dragFrac = (drag / (rootH * 0.52f)).coerceIn(0f, 1f)
+                            val m = (p * (1f - dragFrac * 0.78f)).coerceIn(0f, 1f)
+                            val dragShiftY = drag * 0.52f * m
+                            val curL = anchorL * (1f - m)
+                            val curT = (anchorT * (1f - m) + dragShiftY).coerceIn(0f, rootH - 28f)
                             val curR = (anchorR + (rootW - anchorR) * m).coerceAtLeast(curL + 48f)
-                            val curB = (anchorB + (rootH - anchorB) * m + dragShift).coerceIn(curT + 28f, rootH)
+                            val curB = (anchorB + (rootH - anchorB) * m + dragShiftY).coerceIn(curT + 28f, rootH)
                             val curCx = (curL + curR) * 0.5f
                             val curCy = (curT + curB) * 0.5f
-                            val contentScale = 0.86f + 0.14f * m
+                            val contentScale = 0.88f + 0.12f * m
                             scaleX = contentScale
                             scaleY = contentScale
-                            translationX = (curCx - rootW * 0.5f) * (1f - m) * 0.32f
-                            translationY = (curCy - rootH * 0.5f) * (1f - m) * 0.32f
+                            translationX = (curCx - rootW * 0.5f) * (1f - m) * 0.42f
+                            translationY = (curCy - rootH * 0.5f) * (1f - m) * 0.42f
+                            if (settings.motionBlurEnabled && settings.animationsLevel != "minimal" && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                val flightEnvelope = (4f * m * (1f - m)).coerceIn(0f, 1f)
+                                val r = flightEnvelope * 5.5.dp.toPx()
+                                renderEffect = if (r > 0.35f) {
+                                    android.graphics.RenderEffect
+                                        .createBlurEffect(r * 0.28f, r, android.graphics.Shader.TileMode.CLAMP)
+                                        .asComposeRenderEffect()
+                                } else {
+                                    null
+                                }
+                            } else {
+                                renderEffect = null
+                            }
                         }
                 ) {
                     BlurredArtworkBackdrop(
@@ -1135,26 +1285,37 @@ fun FullScreenPlayerOverlay(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val pulseP = playPulseProgress.value
-                        if (pulseP > 0.005f && pulseP < 0.995f) {
-                            val fade = (1f - pulseP)
-                            val radius = size.maxDimension * (0.16f + 0.68f * pulseP)
-                            val origin = Offset(size.width * 0.5f, size.height * 0.44f)
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        dynamicAccent.copy(alpha = fade * 0.16f),
-                                        dynamicSurfaceTint.copy(alpha = fade * 0.10f),
-                                        Color.Transparent
+                    if (settings.playPauseWaveEnabled) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val pulseP = playPulseProgress.value
+                            if (pulseP > 0.005f && pulseP < 0.995f) {
+                                val fade = (1f - pulseP) * (1f - pulseP * 0.25f)
+                                val origin = Offset(size.width * 0.5f, size.height * 0.34f)
+                                val baseR = size.minDimension * 0.22f
+                                val maxR = size.maxDimension * 0.72f
+                                val radius = baseR + (maxR - baseR) * pulseP
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            Color.Transparent,
+                                            dynamicAccent.copy(alpha = fade * 0.22f),
+                                            dynamicSurfaceTint.copy(alpha = fade * 0.14f),
+                                            Color.Transparent
+                                        ),
+                                        center = origin,
+                                        radius = radius.coerceAtLeast(16f)
                                     ),
+                                    radius = radius,
+                                    center = origin
+                                )
+                                // Crisp expanding ripple ring
+                                drawCircle(
+                                    color = dynamicAccent.copy(alpha = fade * 0.42f),
+                                    radius = radius * 0.92f,
                                     center = origin,
-                                    radius = radius.coerceAtLeast(12f)
-                                ),
-                                radius = radius,
-                                center = origin
-                            )
+                                    style = Stroke(width = (3.5f * (1f - pulseP * 0.55f)).dp.toPx())
+                                )
+                            }
                         }
                     }
 
@@ -1165,13 +1326,12 @@ fun FullScreenPlayerOverlay(
                             .fillMaxSize()
                             .windowInsetsPadding(WindowInsets.safeDrawing)
                             .padding(
-                                horizontal = if (isTvMode) 44.dp else 28.dp,
+                                horizontal = if (isTvMode) 44.dp else 36.dp,
                                 vertical = if (isTvMode) 22.dp else 14.dp
                             )
                     } else if (isPortraitFullBleed) {
                         Modifier
                             .align(Alignment.Center)
-                            .widthIn(max = 580.dp)
                             .fillMaxSize()
                     } else {
                         Modifier
@@ -1181,6 +1341,13 @@ fun FullScreenPlayerOverlay(
                             .windowInsetsPadding(WindowInsets.safeDrawing)
                             .padding(horizontal = 20.dp, vertical = 10.dp)
                     }
+                    val lyricsSwapBlurPx by rememberTransitionMotionBlurPx(
+                        triggerKey = showLyrics,
+                        enabled = settings.motionBlurEnabled,
+                        animationsLevel = settings.animationsLevel,
+                        peakDp = 3.8.dp,
+                        durationMs = 190
+                    )
                     AnimatedContent(
                         targetState = showLyrics,
                         transitionSpec = {
@@ -1192,7 +1359,7 @@ fun FullScreenPlayerOverlay(
                             }
                         },
                         label = "fullPlayerOrSyncedLyrics",
-                        modifier = playerContainerModifier
+                        modifier = playerContainerModifier.volnaMotionBlur(lyricsSwapBlurPx)
                     ) { lyricsMode ->
                         if (lyricsMode) {
                             Box(
@@ -1290,7 +1457,7 @@ fun FullScreenPlayerOverlay(
                                                 .fillMaxWidth()
                                         ) {
                                             val wideLimit = minOf(maxWidth, maxHeight).coerceAtLeast(240.dp)
-                                            val reqDp = settings.playerCoverSizeDp.coerceIn(260f, 430f).dp
+                                            val reqDp = settings.playerCoverSizeDp.coerceIn(260f, 520f).dp
                                             val stillCoverDp = minOf(reqDp, wideLimit)
                                             PlayerArtworkSwipeCarousel(
                                                 track = track,
@@ -1306,7 +1473,7 @@ fun FullScreenPlayerOverlay(
                                                 skipDirection = coverSkipDirection,
                                                 suppressNextAnim = suppressNextCoverAnim,
                                                 onConsumeSuppressAnim = { suppressNextCoverAnim = false },
-                                                playPulseProgress = playPulseProgress.value,
+                                                playPulseProgress = if (settings.playPauseWaveEnabled) playPulseProgress.value else 1f,
                                                 dynamicAccent = dynamicAccent,
                                                 dynamicSurfaceTint = dynamicSurfaceTint,
                                                 onDoubleTap = {
@@ -1391,8 +1558,11 @@ fun FullScreenPlayerOverlay(
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
                                                         text = track.title,
-                                                        style = MaterialTheme.typography.headlineMedium,
-                                                        fontWeight = FontWeight.Bold,
+                                                        style = MaterialTheme.typography.headlineMedium.copy(
+                                                            fontFamily = com.example.ui.theme.PlayerHeroTitleFontFamily,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            letterSpacing = (-0.4).sp
+                                                        ),
                                                         color = MaterialTheme.colorScheme.onBackground,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
@@ -1656,7 +1826,7 @@ fun FullScreenPlayerOverlay(
                                                 skipDirection = coverSkipDirection,
                                                 suppressNextAnim = suppressNextCoverAnim,
                                                 onConsumeSuppressAnim = { suppressNextCoverAnim = false },
-                                                playPulseProgress = playPulseProgress.value,
+                                                playPulseProgress = if (settings.playPauseWaveEnabled) playPulseProgress.value else 1f,
                                                 dynamicAccent = dynamicAccent,
                                                 dynamicSurfaceTint = dynamicSurfaceTint,
                                                 isFullBleed = true,
@@ -1773,6 +1943,7 @@ fun FullScreenPlayerOverlay(
                                         Column(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             modifier = Modifier
+                                                .widthIn(max = 640.dp)
                                                 .fillMaxWidth()
                                                 .align(Alignment.BottomCenter)
                                                 .navigationBarsPadding()
@@ -1796,7 +1967,11 @@ fun FullScreenPlayerOverlay(
                                                         Text(
                                                             text = activeTrack.title,
                                                             style = MaterialTheme.typography.displaySmall.copy(
-                                                                fontWeight = FontWeight.SemiBold
+                                                                fontFamily = com.example.ui.theme.PlayerHeroTitleFontFamily,
+                                                                fontSize = 27.sp,
+                                                                lineHeight = 32.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                letterSpacing = (-0.5).sp
                                                             ),
                                                             color = Color.White,
                                                             maxLines = 1,
@@ -1836,14 +2011,6 @@ fun FullScreenPlayerOverlay(
                                                         modifier = Modifier.testTag("player_like_button")
                                                     )
                                                 }
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                TranslucentPlayerCircleButton(
-                                                    icon = Icons.Filled.FormatQuote,
-                                                    contentDescription = strings.toolLyrics,
-                                                    onClick = { showLyrics = true },
-                                                    size = 44.dp,
-                                                    modifier = Modifier.testTag("player_lyrics_quote_button")
-                                                )
                                             }
 
                                             Spacer(modifier = Modifier.height(20.dp))
@@ -2167,7 +2334,7 @@ fun FullScreenPlayerOverlay(
                                             skipDirection = coverSkipDirection,
                                             suppressNextAnim = suppressNextCoverAnim,
                                             onConsumeSuppressAnim = { suppressNextCoverAnim = false },
-                                            playPulseProgress = playPulseProgress.value,
+                                            playPulseProgress = if (settings.playPauseWaveEnabled) playPulseProgress.value else 1f,
                                             dynamicAccent = dynamicAccent,
                                             dynamicSurfaceTint = dynamicSurfaceTint,
                                             onDoubleTap = {
@@ -2221,12 +2388,15 @@ fun FullScreenPlayerOverlay(
                                         Column(modifier = Modifier.fillMaxWidth()) {
                                             Text(
                                                 text = activeTrack.title,
-                                                style = if (playbackState.drivingModeEnabled) {
+                                                style = (if (playbackState.drivingModeEnabled) {
                                                     MaterialTheme.typography.headlineMedium
                                                 } else {
                                                     MaterialTheme.typography.headlineSmall
-                                                },
-                                                fontWeight = FontWeight.Bold,
+                                                }).copy(
+                                                    fontFamily = com.example.ui.theme.PlayerHeroTitleFontFamily,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    letterSpacing = (-0.4).sp
+                                                ),
                                                 color = MaterialTheme.colorScheme.onBackground,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -5020,72 +5190,89 @@ private fun PlayerArtworkSwipeCarousel(
             }
             .pointerInput(displayTrack.id, swipeEnabled, prevTrack?.id, nextTrack?.id, stepPx) {
                 if (!swipeEnabled) return@pointerInput
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        if (isSettlingTransition) return@detectHorizontalDragGestures
-                        coverDragX.floatValue = 0f
-                        isDraggingCover = true
-                    },
-                    onDragEnd = {
-                        if (!isDraggingCover) return@detectHorizontalDragGestures
-                        val dx = coverDragX.floatValue
-                        isDraggingCover = false
-                        coverDragX.floatValue = 0f
-                        if (dx < -dragThresholdPx && nextTrack != null) {
-                            val targetTrack = nextTrack
-                            isSettlingTransition = true
-                            coroutineScope.launch {
-                                try {
-                                    coverSettleX.snapTo(dx)
-                                    coverSettleX.animateTo(
-                                        targetValue = -stepPx,
-                                        animationSpec = tween(135, easing = FastOutSlowInEasing)
-                                    )
-                                    optimisticTrack = targetTrack
-                                    lastCommittedTrack = targetTrack
-                                    exitingButtonTrack = null
-                                    buttonSlideProgress.snapTo(1f)
-                                    coverSettleX.snapTo(0f)
-                                } finally {
-                                    isSettlingTransition = false
-                                }
-                                onSwipeNext()
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (isSettlingTransition) return@awaitEachGesture
+                    var totalDx = 0f
+                    var totalDy = 0f
+                    var horizontalLocked = false
+                    var pointerId = down.id
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed) {
+                            break
+                        }
+                        val delta = change.positionChange()
+                        if (!horizontalLocked) {
+                            totalDx += delta.x
+                            totalDy += delta.y
+                            val absX = abs(totalDx)
+                            val absY = abs(totalDy)
+                            // Yield immediately to vertical sheet collapse for any downward/diagonal drag
+                            if (absY > touchSlop * 0.8f && absY >= absX * 0.65f) {
+                                return@awaitEachGesture
                             }
-                        } else if (dx > dragThresholdPx && prevTrack != null) {
-                            val targetTrack = prevTrack
-                            isSettlingTransition = true
-                            coroutineScope.launch {
-                                try {
-                                    coverSettleX.snapTo(dx)
-                                    coverSettleX.animateTo(
-                                        targetValue = stepPx,
-                                        animationSpec = tween(135, easing = FastOutSlowInEasing)
-                                    )
-                                    optimisticTrack = targetTrack
-                                    lastCommittedTrack = targetTrack
-                                    exitingButtonTrack = null
-                                    buttonSlideProgress.snapTo(1f)
-                                    coverSettleX.snapTo(0f)
-                                } finally {
-                                    isSettlingTransition = false
-                                }
-                                onSwipePrev()
+                            if (absX > touchSlop * 1.15f && absX > absY * 1.55f) {
+                                horizontalLocked = true
+                                isDraggingCover = true
+                                coverDragX.floatValue = 0f
+                                change.consume()
                             }
                         } else {
-                            coroutineScope.launch {
+                            val limit = stepPx * 0.96f
+                            coverDragX.floatValue = (coverDragX.floatValue + delta.x).coerceIn(-limit, limit)
+                            change.consume()
+                        }
+                    }
+
+                    if (!horizontalLocked || !isDraggingCover) return@awaitEachGesture
+                    val dx = coverDragX.floatValue
+                    isDraggingCover = false
+                    coverDragX.floatValue = 0f
+                    if (dx < -dragThresholdPx && nextTrack != null) {
+                        val targetTrack = nextTrack
+                        isSettlingTransition = true
+                        coroutineScope.launch {
+                            try {
                                 coverSettleX.snapTo(dx)
                                 coverSettleX.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMedium)
+                                    targetValue = -stepPx,
+                                    animationSpec = tween(135, easing = FastOutSlowInEasing)
                                 )
+                                optimisticTrack = targetTrack
+                                lastCommittedTrack = targetTrack
+                                exitingButtonTrack = null
+                                buttonSlideProgress.snapTo(1f)
+                                coverSettleX.snapTo(0f)
+                            } finally {
+                                isSettlingTransition = false
                             }
+                            onSwipeNext()
                         }
-                    },
-                    onDragCancel = {
-                        if (!isDraggingCover) return@detectHorizontalDragGestures
-                        val dx = coverDragX.floatValue
-                        isDraggingCover = false
-                        coverDragX.floatValue = 0f
+                    } else if (dx > dragThresholdPx && prevTrack != null) {
+                        val targetTrack = prevTrack
+                        isSettlingTransition = true
+                        coroutineScope.launch {
+                            try {
+                                coverSettleX.snapTo(dx)
+                                coverSettleX.animateTo(
+                                    targetValue = stepPx,
+                                    animationSpec = tween(135, easing = FastOutSlowInEasing)
+                                )
+                                optimisticTrack = targetTrack
+                                lastCommittedTrack = targetTrack
+                                exitingButtonTrack = null
+                                buttonSlideProgress.snapTo(1f)
+                                coverSettleX.snapTo(0f)
+                            } finally {
+                                isSettlingTransition = false
+                            }
+                            onSwipePrev()
+                        }
+                    } else {
                         coroutineScope.launch {
                             coverSettleX.snapTo(dx)
                             coverSettleX.animateTo(
@@ -5093,13 +5280,8 @@ private fun PlayerArtworkSwipeCarousel(
                                 animationSpec = spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessMedium)
                             )
                         }
-                    },
-                    onHorizontalDrag = { _, dragAmount ->
-                        if (isSettlingTransition) return@detectHorizontalDragGestures
-                        val limit = stepPx * 0.96f
-                        coverDragX.floatValue = (coverDragX.floatValue + dragAmount).coerceIn(-limit, limit)
                     }
-                )
+                }
             }
     ) {
         val itemBoxModifier = if (isFullBleed) {
@@ -5239,8 +5421,9 @@ private fun PlayerArtworkSwipeCarousel(
                         .then(
                             if (isFullBleed) {
                                 Modifier.graphicsLayer {
-                                    scaleX = activeFullBleedZoom
-                                    scaleY = activeFullBleedZoom
+                                    val bleedScale = activeFullBleedZoom * pulseBreath
+                                    scaleX = bleedScale
+                                    scaleY = bleedScale
                                 }
                             } else {
                                 Modifier.border(
@@ -5252,6 +5435,41 @@ private fun PlayerArtworkSwipeCarousel(
                             }
                         )
                 )
+                if (isFullBleed && playPulseProgress in 0.01f..0.99f) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val fade = (1f - playPulseProgress) * (1f - playPulseProgress * 0.25f)
+                        val center = Offset(size.width * 0.5f, size.height * 0.52f)
+                        val maxR = size.maxDimension * 0.68f
+                        val r1 = size.minDimension * 0.14f + maxR * playPulseProgress
+                        val r2 = size.minDimension * 0.08f + maxR * (playPulseProgress * 0.74f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    dynamicAccent.copy(alpha = fade * 0.22f),
+                                    Color.White.copy(alpha = fade * 0.14f),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = r1.coerceAtLeast(16f)
+                            ),
+                            radius = r1,
+                            center = center
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = fade * 0.36f),
+                            radius = r1 * 0.90f,
+                            center = center,
+                            style = Stroke(width = (2.8f * (1f - playPulseProgress * 0.5f)).dp.toPx())
+                        )
+                        drawCircle(
+                            color = dynamicAccent.copy(alpha = fade * 0.44f),
+                            radius = r2,
+                            center = center,
+                            style = Stroke(width = (2.0f * (1f - playPulseProgress * 0.4f)).dp.toPx())
+                        )
+                    }
+                }
                 if (isVinylMode && !isFullBleed) {
                     Box(
                         modifier = Modifier
@@ -6179,3 +6397,31 @@ private fun BluetoothBatteryRingCard(
     }
 }
 
+private data class MorphBoundsClipShape(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val cornerRadiusPx: Float
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        val l = left.coerceIn(0f, size.width)
+        val t = top.coerceIn(0f, size.height)
+        val r = right.coerceIn(l, size.width)
+        val b = bottom.coerceIn(t, size.height)
+        val c = cornerRadiusPx.coerceAtLeast(0f)
+        return Outline.Rounded(
+            RoundRect(
+                left = l,
+                top = t,
+                right = r,
+                bottom = b,
+                cornerRadius = CornerRadius(c, c)
+            )
+        )
+    }
+}

@@ -223,7 +223,14 @@ data class VolnaSettingsState(
     val classicTrackMenuEnabled: Boolean = false,
     val stopOnSwipeAway: Boolean = false,
     val excludedTrackIds: Set<String> = emptySet(),
-    val visibleHomeSections: Set<String> = DEFAULT_HOME_SECTIONS
+    val visibleHomeSections: Set<String> = DEFAULT_HOME_SECTIONS,
+    // Expressive motion & gesture customizations
+    val animationSpeedScale: Float = 1.0f, // 0.75f, 1.0f, 1.3f
+    val homeAmbientSpinEnabled: Boolean = true,
+    val miniPlayerDoubleTapLike: Boolean = true,
+    val trackSwipeActionsEnabled: Boolean = true,
+    val playPauseWaveEnabled: Boolean = true,
+    val restartOnPreviousAfter3s: Boolean = false
 )
 
 val DEFAULT_HOME_SECTIONS: Set<String> = setOf(
@@ -371,6 +378,12 @@ class PrefsDataStore(private val context: Context) {
         val STOP_ON_SWIPE_AWAY = booleanPreferencesKey("stop_on_swipe_away")
         val EXCLUDED_TRACK_IDS = stringSetPreferencesKey("excluded_track_ids")
         val VISIBLE_HOME_SECTIONS = stringSetPreferencesKey("visible_home_sections")
+        val ANIMATION_SPEED_SCALE = floatPreferencesKey("animation_speed_scale")
+        val HOME_AMBIENT_SPIN = booleanPreferencesKey("home_ambient_spin_enabled")
+        val MINI_PLAYER_DOUBLE_TAP_LIKE = booleanPreferencesKey("mini_player_double_tap_like")
+        val TRACK_SWIPE_ACTIONS = booleanPreferencesKey("track_swipe_actions_enabled")
+        val PLAY_PAUSE_WAVE_ENABLED = booleanPreferencesKey("play_pause_wave_enabled")
+        val RESTART_ON_PREVIOUS_AFTER_3S = booleanPreferencesKey("restart_on_previous_after_3s")
     }
 
     private fun resolveEffectiveClientId(customId: String?): String {
@@ -525,7 +538,13 @@ class PrefsDataStore(private val context: Context) {
             classicTrackMenuEnabled = prefs[Keys.CLASSIC_TRACK_MENU] ?: false,
             stopOnSwipeAway = prefs[Keys.STOP_ON_SWIPE_AWAY] ?: false,
             excludedTrackIds = prefs[Keys.EXCLUDED_TRACK_IDS] ?: emptySet(),
-            visibleHomeSections = prefs[Keys.VISIBLE_HOME_SECTIONS] ?: DEFAULT_HOME_SECTIONS
+            visibleHomeSections = prefs[Keys.VISIBLE_HOME_SECTIONS] ?: DEFAULT_HOME_SECTIONS,
+            animationSpeedScale = (prefs[Keys.ANIMATION_SPEED_SCALE] ?: 1.0f).coerceIn(0.6f, 1.6f),
+            homeAmbientSpinEnabled = prefs[Keys.HOME_AMBIENT_SPIN] ?: true,
+            miniPlayerDoubleTapLike = prefs[Keys.MINI_PLAYER_DOUBLE_TAP_LIKE] ?: true,
+            trackSwipeActionsEnabled = prefs[Keys.TRACK_SWIPE_ACTIONS] ?: true,
+            playPauseWaveEnabled = prefs[Keys.PLAY_PAUSE_WAVE_ENABLED] ?: true,
+            restartOnPreviousAfter3s = prefs[Keys.RESTART_ON_PREVIOUS_AFTER_3S] ?: false
         )
     }
 
@@ -959,6 +978,30 @@ class PrefsDataStore(private val context: Context) {
 
     suspend fun setStaggeredListAnimations(enabled: Boolean) {
         context.volnaDataStore.edit { it[Keys.STAGGERED_LIST_ANIMATIONS] = enabled }
+    }
+
+    suspend fun setAnimationSpeedScale(scale: Float) {
+        context.volnaDataStore.edit { it[Keys.ANIMATION_SPEED_SCALE] = scale.coerceIn(0.6f, 1.6f) }
+    }
+
+    suspend fun setHomeAmbientSpinEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.HOME_AMBIENT_SPIN] = enabled }
+    }
+
+    suspend fun setMiniPlayerDoubleTapLike(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.MINI_PLAYER_DOUBLE_TAP_LIKE] = enabled }
+    }
+
+    suspend fun setTrackSwipeActionsEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.TRACK_SWIPE_ACTIONS] = enabled }
+    }
+
+    suspend fun setPlayPauseWaveEnabled(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.PLAY_PAUSE_WAVE_ENABLED] = enabled }
+    }
+
+    suspend fun setRestartOnPreviousAfter3s(enabled: Boolean) {
+        context.volnaDataStore.edit { it[Keys.RESTART_ON_PREVIOUS_AFTER_3S] = enabled }
     }
 
     suspend fun setCustomAccentHex(hex: String) {

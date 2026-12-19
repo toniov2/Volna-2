@@ -95,6 +95,7 @@ import com.example.ui.theme.ExpressivePolygons
 import com.example.ui.theme.PolygonShape
 import com.example.ui.theme.VolnaMotion
 import com.example.ui.theme.rememberArtworkPalette
+import com.example.ui.theme.rememberCoastingPhase
 
 @Composable
 fun SearchScreen(
@@ -308,18 +309,15 @@ fun SearchScreen(
 
             item {
                 val rows = remember(genres, genreColumns) { genres.chunked(genreColumns) }
-                val sharedSpinState = if (animationsLevel != "minimal" && isAmbientActive) {
-                    val inf = rememberInfiniteTransition(label = "searchGenresSpin")
-                    inf.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 360f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(durationMillis = 24000, easing = LinearEasing),
-                            repeatMode = RepeatMode.Restart
-                        ),
-                        label = "searchGenresSpinDeg"
-                    )
-                } else null
+                val sharedSpinState = rememberCoastingPhase(
+                    isActive = isAmbientActive && playbackState.isPlaying,
+                    periodMs = 24000,
+                    initialValue = 0f,
+                    maxValue = 360f,
+                    accelMs = 420f,
+                    decelMs = 740f,
+                    animationsLevel = animationsLevel
+                )
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.padding(horizontal = 16.dp)

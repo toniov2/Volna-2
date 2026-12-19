@@ -1,17 +1,17 @@
 <div align="center">
 
-<img src="docs/images/volna_icon.jpg" alt="Логотип Волна Audio Client" width="124" style="border-radius: 28px;" />
+<img src="docs/images/volna_icon.jpg" alt="Volna Audio Client logo" width="124" style="border-radius: 28px;" />
 
-# Волна Audio Client
+# Volna Audio Client
 
 **Hi-Res аудиоплеер для Android и планшетов в эстетике Material 3 Expressive**
 
-*Уникальный главный экран с bento-плитками, редакционная студия текстов песен в реальном времени, плавный волновой прогресс-бар с полной остановкой на паузе, выразительный морфинг кнопок, 3D Cover Flow, 64-битный DSP и глубокая интеграция со Spotify.*
+*Чистый открытый главный экран, плавный морфинг мини-плеера в полноэкранный, энергоэффективные анимации с авто-паузой, студия текстов песен в реальном времени, 3D Cover Flow, 64-битный DSP и вход Spotify через Chrome Custom Tabs (Google / Facebook / Apple / Email).*
 
 <p>
-  <a href="https://github.com/toniov2/Volna/releases"><img src="https://img.shields.io/badge/Скачать_APK-Beta_Release-9ACBFB?style=for-the-badge&logo=android&logoColor=0E141B" alt="Download APK" /></a>
+  <a href="https://github.com/toniov2/Volna/releases"><img src="https://img.shields.io/badge/Скачать_APK-0.3.2--beta-9ACBFB?style=for-the-badge&logo=android&logoColor=0E141B" alt="Download APK" /></a>
   <a href="https://toniov2.github.io/Volna/"><img src="https://img.shields.io/badge/Живое_демо-Material_Web-CBBFFE?style=for-the-badge&logo=googlechrome&logoColor=0E141B" alt="Live Demo" /></a>
-  <a href="#-интеграция-со-spotify-oauth-20-pkce"><img src="https://img.shields.io/badge/Spotify-OAuth_2.0_PKCE-83DCC7?style=for-the-badge&logo=spotify&logoColor=0E141B" alt="Spotify PKCE" /></a>
+  <a href="#-spotify-oauth-20-pkce"><img src="https://img.shields.io/badge/Spotify-OAuth_2.0_PKCE-83DCC7?style=for-the-badge&logo=spotify&logoColor=0E141B" alt="Spotify PKCE" /></a>
   <a href="https://github.com/toniov2/Volna/issues"><img src="https://img.shields.io/badge/Баг--репорты-Issues-FFB4AB?style=for-the-badge&logo=github&logoColor=0E141B" alt="Issues" /></a>
 </p>
 
@@ -24,7 +24,7 @@
   <img src="https://img.shields.io/badge/Languages-RU%20%7C%20EN-38BDF8?style=flat-square" alt="RU | EN" />
 </p>
 
-[О проекте](#-о-проекте) • [Скриншоты](#-витрина-интерфейса) • [Возможности](#-ключевые-возможности) • [Архитектура](#-архитектура) • [Spotify PKCE](#-интеграция-со-spotify-oauth-20-pkce) • [Сборка и тесты](#-сборка-и-тесты) • [Вдохновение](#-вдохновение-и-благодарности)
+[О проекте](#-о-проекте) • [Скриншоты](#-интерфейс) • [Возможности](#-ключевые-возможности) • [Архитектура](#-архитектура) • [Spotify PKCE](#-spotify-oauth-20-pkce) • [Сборка и CI](#-сборка-тесты-и-ci)
 
 </div>
 
@@ -32,23 +32,21 @@
 
 ## 🎯 О проекте
 
-**Волна (Volna)** — это современный нативный аудиоплеер для Android, спроектированный с акцентом на визуальную тишину, выразительную тактильную физику **Material 3 Expressive** и студийное качество звучания.
-
-Каждая деталь продумана для ежедневного прослушивания: от нового адаптивного значка и шрифтовой пары **Onest + Golos Text** с безупречной кириллицей до бесшовных пружинных переходов и студии текстов песен, которая дышит в цвет обложки альбома.
+**Volna** — современный нативный аудиоплеер для Android, спроектированный с акцентом на визуальную чистоту **Material 3 Expressive**, энергоэффективность, предсказуемые пружинные жесты и студийное качество звучания.
 
 ---
 
-## 📸 Витрина интерфейса
+## 📸 Интерфейс
 
-| Плеер • Активная волна | Плеер • Янтарная палитра | Плеер • Остановка на паузе | Главный экран | Профиль и настройки |
+| Плеер • Активная волна | Плеер • Янтарная палитра | Плеер • Пауза | Главный экран | Профиль и настройки |
 | :---: | :---: | :---: | :---: | :---: |
-| <img src="docs/images/real_player_playing.png" alt="Плеер Волна с активной волной" width="175" /> | <img src="docs/images/real_player_amber.png" alt="Плеер Волна с янтарной темой" width="175" /> | <img src="docs/images/real_player_paused.png" alt="Плеер Волна на паузе" width="175" /> | <img src="docs/images/real_home.png" alt="Главный экран Волна" width="175" /> | <img src="docs/images/real_profile.png" alt="Профиль и настройки" width="175" /> |
+| <img src="docs/images/real_player_playing.png" alt="Volna плеер с активной волной" width="175" /> | <img src="docs/images/real_player_amber.png" alt="Volna плеер с янтарной палитрой" width="175" /> | <img src="docs/images/real_player_paused.png" alt="Volna плеер на паузе" width="175" /> | <img src="docs/images/real_home.png" alt="Главный экран Volna" width="175" /> | <img src="docs/images/real_profile.png" alt="Профиль и настройки Volna" width="175" /> |
 
 <div align="center">
 
 | Адаптивный режим для планшетов (`NavigationRail` и сплит-панели) |
 | :---: |
-| <img src="docs/images/volna_tablet.jpg" alt="Планшетный режим Волна" width="560" /> |
+| <img src="docs/images/volna_tablet.jpg" alt="Планшетный режим Volna" width="560" /> |
 
 </div>
 
@@ -60,60 +58,39 @@
 <tr>
 <td width="50%" valign="top">
 
-### 🏠 Обновлённый главный экран
-- **Карточка-студия «Ваш микс»:** широкоформатный заголовок без обрезаний, стопка из 3 обложек, морфинг кнопок *Слушать* и *Перемешать*.
-- **Bento-сетка 2×2:** быстрый доступ к *Любимым*, *Радио-потоку*, *Открытиям* и *Офлайн-коллекции*.
-- **Чипы настроений:** мгновенная фильтрация и запуск умных миксов с морфингом скруглений.
-- **Типографика Onest + Golos Text:** тонкие, воздушные начертания с нативной поддержкой кириллицы и латиницы.
+### 🏠 Главный экран и Медиатека
+- **Чистый открытый канвас «Ваш микс»:** коллаж обложек, крупные морфинг-кнопки *Слушать* и *Перемешать*, без лишних декоративных рядов.
+- **Быстрые разделы и «Микс дня»:** мгновенный запуск *Любимых*, *Радио-потока*, *Новинок* и *Офлайн-коллекции*.
+- **Удобные вкладки Медиатеки сверху:** крупные пилл-кнопки `48.dp` с иконками и подписями.
+- **Эластичные свайпы на треках:** iOS-подобное действие для добавления в любимые, очередь и быстрых операций.
 
 </td>
 <td width="50%" valign="top">
 
-### 📝 Студия текстов в реальном времени
-- **Атмосферный фон без рамок:** живое градиентное свечение в цвет обложки, плавно замирающее на паузе.
-- **Чистая типографика:** крупная активная строка без громоздких прямоугольных подложек, мягкое затухание и пружинный масштаб.
-- **Короткие переключатели `LRC` / `TXT`:** мгновенный поиск в **LRCLIB**, встроенный редактор и полноэкранный режим погружения.
-- **Волновой сикбар и транспорт:** плавное управление прямо из экрана текста.
-
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-
-### 🌊 Волновой визуализатор и морфинг
-- **Гладкая синусоида:** `WavyProgressSeekBar` и `VolnaAudioVisualizer` (*Волна*, *Аврора*, *Спектр*, *Точки*) с ореолом и **полной остановкой на паузе**.
-- **Выразительный морфинг кнопок:** скругления и форма плавно меняются при переключении *Play/Pause* и при нажатии (без «проваливания» кнопок внутрь).
-- **Кинематографичная смена обложки:** направленный слайд на `420 мс` при переключении трека кнопками и пальцем.
-- **Плавное сворачивание:** кнопка сворачивания сверху мягко возвращает плеер в мини-плеер с той же траекторией, что и жест.
-
-</td>
-<td width="50%" valign="top">
-
-### ⚙️ Настройки Material 3 Expressive
-- **Чёткая тональная иерархия:** сгруппированные карточки *Звук и медиатека*, *Внешний вид и поведение*, *Система и аккаунт*.
-- **Яркие тональные бейджи:** выразительные скруглённые контейнеры иконок и капсулы-стрелки.
-- **Гибкая кастомизация:** 10 палитр (включая свой HEX-цвет), AMOLED-режим, прозрачность, стили обложки, скорость анимации, живой поиск по настройкам.
-- **Импорт плейлистов:** поддержка файлов плейлистов и умный авто-сканер папок SAF/MediaStore.
+### 🎛️ Мини-плеер, жесты и энергия
+- **Бесшовный морфинг мини-плеера ↔ большого плеера:** втягивание и разворачивание по единой пружинной траектории.
+- **Плавный Play/Pause и волна:** кнопка плавно перетекает между кругом и мягким скруглённым квадратом (сквирклом), с опциональной волной-импульсом.
+- **Жесты:** свайп влево/вправо для смены трека, двойной тап — лайк с пульсом сердца, потяг вверх — развернуть, вниз — скрыть.
+- **Энергоэффективность:** фоновые циклы анимации автоматически замирают на паузе и вне экрана; API 31+ `motionBlur` включается только на долю секунды при переходе вкладок.
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-### 🎛️ Hi-Res аудиодвижок и 64-bit DSP
-- **Поддержка lossless:** `FLAC`, `WAV`, `ALAC`, `OPUS`, `OGG`, `MP3`, отображение битрейта и частоты дискретизации.
-- **10-полосный 64-bit Float EQ:** диапазон `31 Гц – 16 кГц`, Bass Boost, 3D Virtualizer, баланс `L/R`, нормализация громкости и моно-режим.
-- **Auto-EQ профили Bluetooth:** автоматическое запоминание настроек под каждые наушники.
-- **Экран Redmi Buds TWS:** кольца заряда `L / R / Кейс` и информация о кодеке.
+### 📝 Студия текстов и артистов
+- **Живой градиент без рамок:** цвет свечения подстраивается под обложку и останавливается на паузе.
+- **Синхронизация LRCLIB:** быстрый поиск, переключатели `LRC` / `TXT`, встроенный редактор и полноэкранный режим.
+- **Карточки артистов:** строгий фильтр совпадений Wikipedia без случайных групп и аккуратный fallback на обложку.
 
 </td>
 <td width="50%" valign="top">
 
-### 📱 3D Cover Flow и адаптивность
-- **Cover Flow в альбомной ориентации:** объёмная карусель обложек для компактных телефонов при повороте экрана.
-- **Полная адаптация под планшеты:** `WindowSizeClass`, `NavigationRail`, сплит-панель настроек и широкоформатная студия текстов.
-- **4 виджета рабочего стола:** компактный, расширенный, квадратный и «Ваш микс».
-- **Двуязычный интерфейс:** мгновенное переключение **Русский / English**.
+### 🔊 Hi-Res аудио, DSP и 3D Cover Flow
+- **Lossless и форматы:** `FLAC`, `WAV`, `ALAC`, `OPUS`, `OGG`, `MP3` с отображением битрейта и частоты.
+- **10-полосный 64-bit Float EQ:** `31 Гц – 16 кГц`, Bass Boost, 3D Virtualizer, баланс `L/R`, нормализация, моно, Auto-EQ под Bluetooth.
+- **Надёжный 3D Cover Flow на смартфонах:** поворот телефона больше не включает планшетный интерфейс.
+- **4 виджета рабочего стола** и мгновенное переключение **RU / EN**.
 
 </td>
 </tr>
@@ -127,11 +104,11 @@
 app/src/main/java/com/example/
 ├── data/
 │   ├── local/        # DataStore (PrefsDataStore), кэш, MediaStore, SAF-сканер, импорт плейлистов
-│   ├── model/        # Неизменяемые UI-модели (Track, PlaybackUiState, AudioCapabilitiesReport)
-│   └── remote/       # Spotify OAuth 2.0 PKCE + LRCLIB клиент + Wikipedia об артистах
+│   ├── model/        # Неизменяемые модели (Track, PlaybackUiState, AudioCapabilitiesReport)
+│   └── remote/       # Spotify OAuth 2.0 PKCE (Chrome Custom Tabs) + LRCLIB + Wikipedia
 ├── player/           # Media3 ExoPlayer, VolnaPlaybackService, 64-bit DSP, LrcParser, TWS-инспектор
 ├── ui/
-│   ├── components/   # Морфинг-компоненты, WavyProgressSeekBar, LastWaveRefreshIndicator, шторки
+│   ├── components/   # Морфинг-компоненты, WavyProgressSeekBar, Navigation Pill/Rail, Cover Flow
 │   ├── screens/      # HomeScreen, SearchScreen, LibraryScreen, PlayerOverlay, SyncedLyricsView, SettingsScreen
 │   ├── theme/        # Material 3 Expressive палитры, Onest + Golos Text, VolnaMotion
 │   └── i18n/         # Полная локализация RU / EN
@@ -140,62 +117,33 @@ app/src/main/java/com/example/
 
 ---
 
-## 🎧 Интеграция со Spotify (OAuth 2.0 PKCE)
+## 🎧 Spotify OAuth 2.0 PKCE
+
+**Volna** открывает вход Spotify через системные **Chrome Custom Tabs** (с объявленным `<queries>` в `AndroidManifest.xml`), поэтому поддерживаются реальные браузерные сессии, вход через **Google**, **Facebook**, **Apple**, **Email** и ключи доступа (**passkeys**).
 
 1. Создайте приложение в [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
 2. Добавьте Redirect URI: `volna://spotify-callback`.
-3. В режиме *Development Mode* добавьте свой email во вкладку **User Management**.
-4. Укажите `Client ID` в **Настройки → Аккаунты → Spotify** или через переменную окружения `SPOTIFY_CLIENT_ID`.
+3. В режиме *Development Mode* добавьте свой email в **User Management**.
+4. Укажите `Client ID` в **Настройки → Аккаунты → Spotify** или передайте через секрет `SPOTIFY_CLIENT_ID` (`.env` / GitHub Secrets).
 
 ---
 
-## 🌐 Веб-сайт витрины (Material Web)
-
-Интерактивный сайт находится в `docs/index.html` и корневом `index.html` (готово для **GitHub Pages**). Сайт использует настоящие веб-компоненты **Material Design 3** ([MDUI 2](https://github.com/zhdxiong/mdui) — Material 3 Web Components), живой `<canvas>` с волновым визуализатором, переключатель палитр, светлую/тёмную тему и переключатель языка **RU / EN**.
-
----
-
-## 🧪 Сборка и тесты
+## 🧪 Сборка, тесты и CI
 
 ```bash
 # Запустить все модульные и Robolectric-тесты
 ./gradlew :app:testDebugUnitTest --console=plain
 
 # Собрать Debug APK
-./gradlew assembleDebug
+./gradlew :app:assembleDebug
 ```
 
----
-
-## 🗺️ Дорожная карта
-
-- [x] Новый адаптивный значок и шрифты `Onest` + `Golos Text`
-- [x] Редизайн главного экрана (карточка-студия «Ваш микс» + bento-плитки 2×2)
-- [x] Редизайн студии текстов в реальном времени (атмосферный градиент без рамок)
-- [x] Материальные сгруппированные карточки настроек с тональными бейджами
-- [x] Исправлены морфинг кнопок, анимация смены обложки и сворачивание плеера
-- [ ] Синхронизированная караоке-подсветка по словам (word-by-word LRC/TTML)
-- [ ] Программное аудио-ядро на Rust (FFI) для сверхбыстрого анализа спектра и декодирования ReplayGain
-- [ ] Интеграция Android Auto и Wear OS компаньона
-
----
-
-## 💡 Вдохновение и благодарности
-
-Проект вдохновлён лучшими открытыми и авторскими музыкальными клиентами и дизайн-системами:
-
-- **[LastWave](https://github.com/)** — за вдохновение спокойной типографической эстетикой, чистыми палитрами, индикатором обновления с вращающимися формами и идеей бесконечного радио.
-- **[Pixel Player](https://github.com/)** — за вдохновение expressiveness **Material 3 Expressive**, сгруппированными настройками, тактильными жестами и вниманием к деталям интерфейса.
-- **[material-components/material-web](https://github.com/material-components/material-web)** — официальные веб-компоненты Material Design 3 от Google.
-- **[zhdxiong/mdui](https://github.com/zhdxiong/mdui)** — современная библиотека Material 3 Web Components, используемая на промо-сайте.
-- **[matraic/m3e](https://github.com/matraic/m3e)** и **[appoxy/material](https://github.com/appoxy/material)** — сообщества и открытые библиотеки компонентов Material 3 Expressive для веба.
-- **[LRCLIB](https://lrclib.net/)** — открытая база синхронизированных текстов песен.
-- **[AndroidX Media3](https://developer.android.com/media/media3)** — надёжный аудиодвижок нового поколения.
+В репозитории настроен GitHub Actions workflow (`.github/workflows/build-apk.yml`): автоматически ставит JDK 21, Android SDK 36/36.1 и Gradle 9.3.1, прогоняет unit-тесты, собирает `Debug APK` (и `Release APK` при заданных секретах подписи `SIGNING_KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`) и при тегах `v*` публикует GitHub Release.
 
 ---
 
 <div align="center">
 
-Сделано с вниманием к звуку, движению и тишине.
+**Volna** — сделано с вниманием к звуку, плавности и автономности.
 
 </div>

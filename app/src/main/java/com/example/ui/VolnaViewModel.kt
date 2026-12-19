@@ -456,6 +456,7 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             playerManager.updateDrivingMode(saved.drivingModeEnabled)
             playerManager.updateSkipSilenceState(saved.skipSilenceEnabled)
             playerManager.updatePersistShuffleEnabled(saved.persistShuffleEnabled)
+            playerManager.restartOnPreviousAfter3s = saved.restartOnPreviousAfter3s
             playerManager.setPlaybackSpeed(saved.defaultPlaybackSpeed)
             withContext(Dispatchers.Default) {
                 VolnaWidgetUpdater.updateAppearance(
@@ -501,6 +502,12 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
             .map { it.persistShuffleEnabled }
             .distinctUntilChanged()
             .onEach { persist -> playerManager.updatePersistShuffleEnabled(persist) }
+            .launchIn(viewModelScope)
+
+        repository.settingsFlow
+            .map { it.restartOnPreviousAfter3s }
+            .distinctUntilChanged()
+            .onEach { enabled -> playerManager.restartOnPreviousAfter3s = enabled }
             .launchIn(viewModelScope)
 
         repository.settingsFlow
@@ -1477,6 +1484,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setHideBundledDemoTracks(enabled: Boolean) {
         viewModelScope.launch(safeHandler) {
+            if (enabled && playbackState.value.currentTrack?.sourceType == TrackSource.BUNDLED) {
+                playerManager.dismissMiniPlayer()
+            }
             repository.prefs.setHideBundledDemoTracks(enabled)
             if (!enabled) {
                 repository.ensureSeeded()
@@ -1487,6 +1497,9 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun purgeBundledDemoTracks() {
         viewModelScope.launch(safeHandler) {
+            if (playbackState.value.currentTrack?.sourceType == TrackSource.BUNDLED) {
+                playerManager.dismissMiniPlayer()
+            }
             repository.prefs.setHideBundledDemoTracks(true)
             repository.purgeBundledDemoTracks()
             refreshOfflineStorageSize()
@@ -1715,6 +1728,31 @@ class VolnaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setStaggeredListAnimations(enabled: Boolean) {
         viewModelScope.launch(safeHandler) { repository.prefs.setStaggeredListAnimations(enabled) }
+    }
+
+    fun setAnimationSpeedScale(scale: Float) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setAnimationSpeedScale(scale) }
+    }
+
+    fun setHomeAmbientSpinEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setHomeAmbientSpinEnabled(enabled) }
+    }
+
+    fun setMiniPlayerDoubleTapLike(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setMiniPlayerDoubleTapLike(enabled) }
+    }
+
+    fun setTrackSwipeActionsEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setTrackSwipeActionsEnabled(enabled) }
+    }
+
+    fun setPlayPauseWaveEnabled(enabled: Boolean) {
+        viewModelScope.launch(safeHandler) { repository.prefs.setPlayPauseWaveEnabled(enabled) }
+    }
+
+    fun setRestartOnPreviousAfter3s(enabled: Boolean) {
+        playerManager.restartOnPreviousAfter3s = enabled
+        viewModelScope.launch(safeHandler) { repository.prefs.setRestartOnPreviousAfter3s(enabled) }
     }
 
     fun clearSearchHistory() {

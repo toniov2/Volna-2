@@ -488,8 +488,8 @@ class MorphPathBuffer {
             return composePath
         }
         val clamped = progress.coerceIn(0f, 1f)
-        val qProg = (clamped * 64f).toInt()
-        val rotBucket = ((rotationDegrees % 360f) * 2f).toInt()
+        val qProg = (clamped * 16f).toInt()
+        val rotBucket = (rotationDegrees % 360f).toInt()
 
         if (cachedMorph === morph &&
             cachedQuantizedProgress == qProg &&
